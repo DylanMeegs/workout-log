@@ -245,7 +245,7 @@ async function connect(){
   db.collection('state').onSnapshot(remoteState,bad);
   flush();
   navigator.storage?.persist?.().catch(()=>{});
-  if(S.dash.dirty)later(4000);
+  if(S.dash.dirty||!S.dash.at)later(4000);
 }
 
 /* ---------- Back-up en health dashboard ----------
