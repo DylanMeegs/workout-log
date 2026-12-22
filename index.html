@@ -82,6 +82,23 @@ label>*{margin-top:4px;color:var(--ink)}
 .mh{margin:0 0 8px}
 .key{display:flex;flex-wrap:wrap;gap:4px 16px;margin:0 0 14px}.key i{display:inline-block;width:14px;height:12px;margin-right:6px;background:var(--blue)}.key .z{background:var(--fill);border-inline:1px solid var(--mid)}
 .dash{display:flex;gap:12px;align-items:center;margin-top:16px;padding:10px 12px;border-radius:8px;background:var(--fill);font-size:15px}.dash span{flex:1}.dash+.dash{margin-top:8px}.steps{padding-left:22px;margin:0}.steps li+li{margin-top:8px}.dash button{background:var(--btn);color:var(--btnink)}
+/* rusttimer */
+#rest{position:fixed;inset:auto 0 0;z-index:3;background:var(--btn);color:var(--btnink);padding-bottom:env(safe-area-inset-bottom,0)}
+#rest[hidden]{display:none}
+#rest>i{position:absolute;left:0;top:0;height:4px;width:100%;transform-origin:left;background:var(--blue)}
+#rest>div{display:grid;grid-template-columns:56px 52px minmax(0,1fr) 52px 56px;gap:4px;max-width:720px;margin:auto;padding:8px 8px 6px;align-items:center}
+#rest button{background:none;color:inherit;min-height:56px;padding:0;display:grid;place-items:center;user-select:none;-webkit-user-select:none;touch-action:manipulation}
+#rest svg{width:28px;height:28px;fill:currentColor}
+#rest .time{font:700 40px/1 var(--head);font-variant-numeric:tabular-nums}
+#rest.over{background:#c8201f;color:#fff}#rest.over>i{background:#fff}
+.timing main{padding-bottom:calc(150px + env(safe-area-inset-bottom,0px))}.timing #sync{bottom:calc(84px + env(safe-area-inset-bottom,0px))}
+.wheel{display:grid;grid-template-columns:1fr 1fr;gap:12px;position:relative;text-align:center}
+.wheel::before{content:"";position:absolute;inset:88px 0;height:44px;border-radius:8px;background:var(--fill)}
+.wheel>div{position:relative;height:220px;overflow-y:scroll;scroll-snap-type:y mandatory;padding:88px 0;overscroll-behavior:contain;scrollbar-width:none;-webkit-mask:linear-gradient(#0000,#000 40%,#000 60%,#0000);mask:linear-gradient(#0000,#000 40%,#000 60%,#0000)}
+.wheel>div::-webkit-scrollbar{display:none}
+.wheel span{display:block;height:44px;font:700 30px/44px var(--head);scroll-snap-align:center;font-variant-numeric:tabular-nums}
+.wl{display:grid;grid-template-columns:1fr 1fr;gap:12px;text-align:center}
+.chk{display:flex;align-items:center;gap:12px;min-height:44px;font-size:16px;color:var(--ink)}.chk input{width:24px;min-height:24px;height:24px;margin:0;accent-color:var(--blue)}
 /* workout */
 .wbar{position:sticky;top:0;z-index:2;background:var(--bg);display:flex;gap:8px;align-items:center;padding:10px 0;border-bottom:1px solid var(--line)}
 .wbar>div{flex:1}.wbar h1{font-size:26px}
@@ -118,6 +135,12 @@ dialog::backdrop{background:#000a}
 <main id="view"><p style="padding-top:24px">Laden…</p></main>
 <div id="sync" role="status"></div>
 <nav id="nav" aria-label="Hoofdmenu"><div></div></nav>
+<div id="rest" role="group" aria-label="Rusttimer" hidden><i></i><div>
+<button data-a="tReset" aria-label="Terug naar het begin"><svg viewBox="0 0 24 24"><path d="M5 5h3v14H5zM20 5v14L9 12z"/></svg></button>
+<button data-t="-1" aria-label="Een seconde minder"><svg viewBox="0 0 24 24"><path d="M5 10.5h14v3H5z"/></svg></button>
+<button data-a="tPick" class="time" aria-label="Rusttijd aanpassen">0:00</button>
+<button data-t="1" aria-label="Een seconde meer"><svg viewBox="0 0 24 24"><path d="M10.5 5h3v5.5H19v3h-5.5V19h-3v-5.5H5v-3h5.5z"/></svg></button>
+<button data-a="tPlay" aria-label="Start"><svg viewBox="0 0 24 24"><path/></svg></button></div></div>
 <dialog id="dlg"><div id="sheet"></div></dialog>
 <script>
 {
@@ -153,7 +176,7 @@ const musSel=(attr,v,none)=>`<select ${attr}><option value="">${none}</option>${
 const musForm=(x,attr)=>`<label>Hoofdspier${musSel(attr(0),x.muscle,'Kies hoofdspier')}</label><div class="two"><label>Werkt ook mee${musSel(attr(1),secOf(x)[0],'Geen')}</label><label>Werkt ook mee${musSel(attr(2),secOf(x)[1],'Geen')}</label></div>`;
 /* Voorbeeldnamen voor de zoeklijst: naam|hoofdspier|werkt mee. Ze worden pas bewaard als je er een kiest. */
 const LIB="Back Extension|Onderrug|Bilspieren,Hamstrings~Bench Press|Midden/onderborst|Voorste delta,Triceps~Bent-over Row|Midden/bovenrug|Lats,Onderrug~Biceps Curl|Biceps|Onderarmen~Cable Curls|Biceps|Onderarmen~Cable Flyes|Midden/onderborst|Voorste delta~Chest Fly|Midden/onderborst|Voorste delta~Chest Supported Rows|Midden/bovenrug|Lats,Biceps~Close Grip Push-Ups|Triceps|Midden/onderborst,Voorste delta~Crunches|Buikspieren|~Deadlift|Bilspieren|Hamstrings,Onderrug~Decline Chest Press|Midden/onderborst|Triceps,Voorste delta~Dips|Triceps|Midden/onderborst,Voorste delta~Face Pull|Achterste delta|Midden/bovenrug~Flat Chest Press|Midden/onderborst|Voorste delta,Triceps~Front Raises|Voorste delta|~Front Squats|Quadriceps|Bilspieren,Adductoren~Glute Kickback|Bilspieren|~Hack Squat|Quadriceps|Bilspieren,Adductoren~Hammer Curls|Biceps|Onderarmen~Hanging Leg Raise|Buikspieren|~Hip Abductor|Bilspieren|~Hip Adductor|Adductoren|~Hip Thrusts|Bilspieren|Hamstrings~Incline Bench Press|Bovenborst|Voorste delta,Triceps~Incline Chest Press|Bovenborst|Voorste delta,Triceps~Incline Flyes|Bovenborst|Voorste delta~Jm Press|Triceps|Voorste delta~Kelso Shrug|Midden/bovenrug|Achterste delta~Lat Pull-Downs|Lats|Biceps~Lat Pullovers|Lats|Triceps~Lat Row|Lats|Biceps~Lateral Raise|Zijdelta|~Leg Curl|Hamstrings|~Leg Extension|Quadriceps|~Leg Press|Quadriceps|Bilspieren,Adductoren~Lunge|Quadriceps|Bilspieren,Adductoren~Machine Dips|Triceps|Midden/onderborst,Voorste delta~Machine Pulldown|Lats|Biceps~One Arm Pulldown|Lats|Biceps~Overhead Triceps Extensions|Triceps|~Pec Deck|Midden/onderborst|Voorste delta~Preacher Curls|Biceps|~Pull-Ups|Lats|Biceps,Midden/bovenrug~Push-up|Midden/onderborst|Voorste delta,Triceps~Rear Delt Flyes|Achterste delta|Midden/bovenrug~Reverse Curl|Onderarmen|Biceps~Romanian Deadlifts|Hamstrings|Bilspieren,Onderrug~Seated Cable Rows|Midden/bovenrug|Lats,Biceps~Seated Calf Raise|Kuiten|~Shoulder Press|Voorste delta|Zijdelta,Triceps~Shoulder Shrug|Midden/bovenrug|~Single Arm Tricep Pushdown|Triceps|~Skull Crushers|Triceps|~Split Squats|Quadriceps|Bilspieren,Adductoren~Squat|Quadriceps|Bilspieren,Adductoren~Standing Calf Raise|Kuiten|~Triceps Extension|Triceps|~Triceps Kickbacks|Triceps|~Triceps Pushdowns|Triceps|~Wrist Curl|Onderarmen|".split('~').map(l=>{const[name,muscle,b]=l.split('|');return{name,muscle,sec:b?b.split(','):[]}});
-const DEF={lo:8,hi:12,step:2.5,pct:5,goal:4,goalHi:8,pw:50};
+const DEF={lo:8,hi:12,step:2.5,pct:5,goal:4,goalHi:8,pw:50,rest:120,auto:1,snd:1};
 
 /* ---------- Opslag: eerst op dit toestel, daarna naar de database ---------- */
 const KEY='workoutlog.v1';
@@ -560,6 +583,7 @@ exercise(){
 settings(){
   const c=cfg(),fld=(k,l)=>`<label>${l}<input id="c${k}" data-i="cnum" data-k="${k}" inputmode="decimal" value="${f(S.cfg[k])}" placeholder="${f(DEF[k])}"></label>`;
   return top('Instellingen','','backHome')+`<div class="two">${fld('lo','Reps vanaf')}${fld('hi','Reps tot')}${fld('step','Kleinste stap in kg')}${fld('pct','Gewicht omhoog met %')}${fld('pw','Partials tellen mee voor %')}${fld('goal','Directe sets per week, vanaf')}${fld('goalHi','Directe sets per week, tot')}</div>
+  <h2>Rusttimer</h2><button class="wide" data-a="tPick">Rusttijd: ${mmss(c.rest)}</button><label class="chk"><input type="checkbox" data-c="cbool" data-k="auto" ${c.auto?'checked':''}>Start vanzelf als een set klaar is</label><label class="chk"><input type="checkbox" data-c="cbool" data-k="snd" ${c.snd?'checked':''}>Geluid als de rust voorbij is</label>
   <h2>Back-up en health dashboard</h2>${dashBox(true)}${LINK.url?`<p class="soft sm" style="margin-top:8px">Na elke training en wijziging gaat er een back-up naar de map Workout app in je Google Drive, en een export naar Workout log exports voor je health dashboard.</p><div class="tools" style="margin-top:12px"><button data-a="unlink">Ontkoppelen</button></div>`:`<p style="margin:12px 0">Koppel de app aan je eigen Google Drive. Dat doe je één keer.</p><ol class="steps"><li>Kopieer de code.<br><button data-a="copyCode" style="margin-top:6px">Code kopiëren</button></li><li>Open <a href="https://script.google.com/home/projects/create" target="_blank" rel="noopener" style="color:inherit">een nieuw Google-script</a>, vervang alles door de code en bewaar.</li><li>Kies Implementeren, Nieuwe implementatie, type Web-app. Uitvoeren als: ik. Toegang: iedereen. Geef toestemming.</li><li>Kopieer de link van de web-app en plak hem hier. Deel hem met niemand.</li></ol><label style="margin-top:12px">Link van de web-app<input id="lurl" inputmode="url" autocomplete="off" placeholder="https://script.google.com/macros/s/…/exec"></label><p id="lmsg" class="sm" role="status" style="margin:8px 0"></p><button class="pri wide" data-a="link">Koppelen</button>`}
   <div class="tools" style="margin-top:12px"><button data-a="saveFile">Back-up als bestand</button><button data-a="openFile">Bestand terugzetten</button></div>
   <h2>Zo werkt het advies</h2><div class="stack"><p>Eerst komen er reps bij, daarna gewicht. Haal je in elke set ${c.hi} volledige reps, dan gaat het gewicht ongeveer ${f(c.pct)}% omhoog, afgerond op stappen van ${f(c.step)} kg. Anders blijft het gewicht staan en probeer je een rep meer.</p><p>De Amerikaanse sportartsenvereniging ACSM adviseert 2 tot 10% erbij zodra je 1 tot 2 reps boven je doel komt. In een studie van 8 weken gaf meer reps doen ongeveer evenveel spiergroei als meer gewicht pakken.</p><p>Beter of minder is het gemiddelde verschil per set in geschatte 1RM: gewicht × (1 + reps / 30). Alleen volledige reps tellen daarin mee. Zijn gewicht en reps gelijk, dan zie je of je meer of minder partials deed. Alleen dezelfde uitvoering wordt vergeleken.</p>
@@ -584,6 +608,7 @@ function render(){
   $('#view').innerHTML=(VIEWS[V.v]||VIEWS.home)();
   const t={routine:'routines',detail:'history',edit:'history',exercise:'exercises',settings:'home'}[V.v]||V.v;
   $('#nav').hidden=V.v==='workout'||V.v==='edit';
+  $('#rest').hidden=V.v!=='workout';document.documentElement.classList.toggle('timing',V.v==='workout');run();
   $('#nav div').innerHTML=TABS.map(([k,l])=>`<button data-a="tab" data-id="${k}" ${k===t?'aria-current="page"':''}>${l}</button>`).join('');
   if($('#chart')){chart();size.observe($('#chart'))}
 }
@@ -602,6 +627,67 @@ function chart(){
   const o=el.nextElementSibling;
   el.onpointermove=el.onpointerdown=ev=>{const x=ev.clientX-el.getBoundingClientRect().left;let b=0;pt.forEach((p,i)=>{if(Math.abs(X(i)-x)<Math.abs(X(b)-x))b=i});o.textContent=`${day(pt[b].d,{day:'numeric',month:'short'})}: ${f(pt[b].y,1)}${u}`;o.style.left=Math.max(0,Math.min(W-o.offsetWidth,X(b)-o.offsetWidth/2))+'px';o.style.top=Math.max(-8,Y(pt[b].y)-44)+'px'};
   el.onpointerleave=()=>o.textContent='';
+}
+
+/* ---------- Rusttimer ----------
+   Telt af vanaf cfg().rest. end = tijdstip waarop hij klaar is, left = wat er nog over is als hij stilstaat (ms). */
+const TK='workoutlog.timer',mmss=s=>Math.floor(s/60)+':'+p2(s%60);
+let T={end:0,left:null},tickT=0,ac=null,beeps=[],lock=null;
+try{Object.assign(T,JSON.parse(localStorage.getItem(TK)||'{}'))}catch{}
+const full=()=>cfg().rest*1000,leftMs=()=>T.end?Math.max(0,T.end-Date.now()):T.left??full();
+const saveT=()=>{try{localStorage.setItem(TK,JSON.stringify(T))}catch{}};
+/* De piep staat vooraf klaar in de audioklok, zodat hij ook op tijd is als de pagina even op de achtergrond staat. */
+const wakeAudio=()=>{try{ac??=new AudioContext();if(ac.state!=='running')ac.resume()}catch{}};
+const hush=()=>{beeps.forEach(o=>{try{o.stop()}catch{}});beeps=[]};
+function plan(){
+  hush();if(!T.end||!cfg().snd)return;
+  wakeAudio();if(!ac)return;
+  const at=ac.currentTime+leftMs()/1000;
+  for(const[d,h]of[[0,880],[.28,880],[.56,1175]]){const o=ac.createOscillator(),g=ac.createGain();o.frequency.value=h;g.gain.setValueAtTime(0,at+d);g.gain.linearRampToValueAtTime(.5,at+d+.01);g.gain.setValueAtTime(.5,at+d+.16);g.gain.linearRampToValueAtTime(0,at+d+.2);o.connect(g).connect(ac.destination);o.start(at+d);o.stop(at+d+.22);beeps.push(o)}
+}
+/* Scherm aan houden zolang de timer loopt. */
+async function awake(){
+  if(T.end&&V.v==='workout'&&!document.hidden){if(!lock)try{const l=await navigator.wakeLock?.request('screen');if(l){lock=l;l.addEventListener('release',()=>{if(lock===l)lock=null});if(!T.end)l.release()}}catch{}}
+  else lock?.release();
+}
+function tStart(ms=leftMs()){if(ms<=0)ms=full();T={end:Date.now()+ms,left:null};saveT();plan();run()}
+function tStop(ms){T={end:0,left:ms};saveT();hush();run()}
+function run(){
+  clearInterval(tickT);if(T.end)tickT=setInterval(tick,200);
+  awake();tick();
+}
+function tick(){
+  if(T.end&&Date.now()>=T.end){
+    const late=Date.now()-T.end;T={end:0,left:0};saveT();clearInterval(tickT);awake();
+    if(late<3000)navigator.vibrate?.([300,120,300,120,500]);
+  }
+  const ms=leftMs(),el=$('#rest'),txt=mmss(Math.ceil(ms/1000)),b=el.querySelector('.time');
+  if(b.textContent!==txt)b.textContent=txt;
+  el.classList.toggle('over',!T.end&&ms===0);
+  el.firstElementChild.style.transform=`scaleX(${Math.min(1,ms/full())})`;
+  const p=el.querySelector('[data-a=tPlay]'),l=T.end?'Pauze':'Start';
+  if(p.getAttribute('aria-label')!==l||!p.querySelector('path').hasAttribute('d')){p.setAttribute('aria-label',l);p.querySelector('path').setAttribute('d',T.end?'M6 5h4v14H6zM14 5h4v14h-4z':'M7 4v16l13-8z')}
+}
+const setRest=s=>{S.cfg.rest=Math.max(5,Math.min(959,s));queue('state/settings',copy(S.cfg))};
+/* Min en plus passen de rusttijd aan, en ook de timer die nu loopt. */
+function bump(d){
+  const was=cfg().rest,over=!T.end&&T.left===0;setRest(was+d);const c=(cfg().rest-was)*1000;
+  if(T.end){T.end=Math.max(Date.now(),T.end+c);saveT();plan()}
+  else{T.left=over||T.left==null||T.left===was*1000?null:Math.max(1000,T.left+c);saveT()}
+  tick();
+}
+const rested=()=>{if(V.v==='workout'&&cfg().auto)tStart(full())};
+let hold=0;
+const letGo=()=>{clearTimeout(hold);hold=0};
+$('#rest').addEventListener('pointerdown',e=>{const b=e.target.closest('[data-t]');if(!b||e.button)return;letGo();const d=+b.dataset.t;let n=0;bump(d);const rep=()=>{n++;bump(d);hold=setTimeout(rep,n>15?35:90)};hold=setTimeout(rep,450)});
+for(const k of['pointerup','pointercancel','blur'])addEventListener(k,letGo);
+$('#rest').addEventListener('contextmenu',e=>e.preventDefault());
+$('#rest').addEventListener('click',e=>{const b=e.target.closest('[data-t]');if(b&&!e.detail)bump(+b.dataset.t)});
+document.addEventListener('visibilitychange',()=>{letGo();if(!document.hidden&&T.end){run();if(T.end)plan()}else awake()});
+function pickRest(){
+  const col=(n,l)=>`<div tabindex="0" id="${l}" aria-label="${l==='wm'?'Minuten':'Seconden'}">${Array.from({length:n},(_,i)=>`<span data-a="wTo" data-n="${i}">${l==='wm'?i:p2(i)}</span>`).join('')}</div>`;
+  sheet(`<h3>Rusttijd</h3><div class="wl soft sm"><span>Minuten</span><span>Seconden</span></div><div class="wheel">${col(16,'wm')}${col(60,'ws')}</div><button class="pri wide" data-a="wOk">Instellen</button>`);
+  $('#wm').scrollTop=Math.floor(cfg().rest/60)*44;$('#ws').scrollTop=cfg().rest%60*44;
 }
 
 /* ---------- Schuifpaneel ---------- */
@@ -656,6 +742,9 @@ const A={
 tab:d=>go(d.id),back,backHome:()=>go('home'),backRoutines:()=>{const r=S.ro[V.id];if(r&&!r.items.length&&r.name==='Nieuwe routine')del('ro',r.id);go('routines')},
 settings:()=>go('settings'),more:()=>{shown+=40;render()},shut,yes:()=>{const y=yes;yes=null;shut();y?.()},
 resume:()=>go('workout'),
+tReset:()=>T.end?tStart(full()):tStop(null),tPlay:()=>{wakeAudio();T.end?tStop(leftMs()):tStart()},tPick:()=>pickRest(),
+wTo:(d,b)=>b.parentElement.scrollTo({top:d.n*44,behavior:'smooth'}),
+wOk:()=>{const v=k=>Math.round($(k).scrollTop/44);setRest(v('#wm')*60+v('#ws'));shut();if(T.end)tStart(full());else tStop(null);if(V.v==='settings')render()},
 start:d=>{const r=S.ro[d.id];begin(r.name,r.id,r.items)},
 startEmpty:()=>begin('Vrije training',null,[]),
 newRoutine:()=>{const r={id:uid(),name:'Nieuwe routine',items:[]};put('ro',r);go('routine',{id:r.id});$('#rname').select()},
@@ -671,7 +760,7 @@ create:()=>{newName=q.trim();sheet(`<h3>${esc(newName)}</h3>${musForm({},i=>`id=
 createOk:()=>{const[m,...b]=[0,1,2].map(i=>$('#nm'+i).value);if(!m)return $('#nm0').focus();chosen(makeEx(newName,m,[...new Set(b)].filter(k=>k&&k!==m)).id)},
 open:d=>{open=open===+d.n?-1:+d.n;render();if(open>=0){const el=document.querySelectorAll('.ex')[open],y=el.getBoundingClientRect().top;if(y<60||y>innerHeight*.5)el.scrollIntoView({block:'start'})}},
 addSet:()=>{cur().entries[open].sets.push(blank(1)[0]);changed();render()},
-done:d=>{const w=cur(),e=w.entries[open],s=e.sets[d.n],g=ghosts(e,w).g[d.n];if(s.done)s.done=false;else{if(s.reps==null)s.part??=g?.part??null;s.kg??=g?.kg??null;s.reps??=g?.reps??null;if(!s.reps)return $(`#s${d.n}reps`).focus();s.done=true;if(V.v==='workout')e.t??=new Date().toISOString()}changed();render()},
+done:d=>{const w=cur(),e=w.entries[open],s=e.sets[d.n],g=ghosts(e,w).g[d.n];if(s.done)s.done=false;else{if(s.reps==null)s.part??=g?.part??null;s.kg??=g?.kg??null;s.reps??=g?.reps??null;if(!s.reps)return $(`#s${d.n}reps`).focus();s.done=true;if(V.v==='workout')e.t??=new Date().toISOString();rested()}changed();render()},
 setmenu:d=>{const s=cur().entries[open].sets[d.n];sheet(`<h3>Set ${+d.n+1}</h3><button class="wide" data-a="warm" data-n="${d.n}">${s.warm?'Maak hier een gewone set van':'Maak hier een opwarmset van'}</button><button class="wide warn" data-a="sdel" data-n="${d.n}">Set verwijderen</button><button class="wide" data-a="shut">Annuleren</button>`)},
 warm:d=>{const s=cur().entries[open].sets[d.n];s.warm=!s.warm;changed();shut();render()},
 sdel:d=>{cur().entries[open].sets.splice(d.n,1);changed();shut();render()},
@@ -682,7 +771,7 @@ varOk:()=>{const n=$('#nv').value.trim();if(!n)return $('#nv').focus();const e=v
 vdel:d=>{const x=S.ex[V.id];ask(`${esc(x.vars[d.n].name)} verwijderen?`,'Verwijderen',()=>{x.vars.splice(d.n,1);put('ex',x);V.va=undefined;render()},'Oude trainingen houden de naam.')},
 finish:()=>{const o=clean(S.active),left=S.active.entries.reduce((t,e)=>t+e.sets.filter(s=>!s.done).length,0);
   if(!o.entries.length)return ask('Nog geen sets ingevuld','Training weggooien',drop);
-  const fn=()=>{o.end=new Date().toISOString();dead.add(o.id);put('wo',o);S.active=null;saveActive();go('home');toDash()};
+  const fn=()=>{o.end=new Date().toISOString();dead.add(o.id);put('wo',o);tStop(null);S.active=null;saveActive();go('home');toDash()};
   ask('Training afronden?','Afronden',fn,left?`${left} ${left===1?'set is':'sets zijn'} niet afgevinkt en ${left===1?'wordt':'worden'} niet bewaard.`:'')},
 discard:()=>ask('Training weggooien?','Weggooien',drop,'Alles van vandaag verdwijnt.'),
 detail:d=>go('detail',{id:d.id,back:here()}),
@@ -700,8 +789,8 @@ saveFile:async()=>{await flush();const a=document.createElement('a');a.href=URL.
 openFile:()=>{const i=document.createElement('input');i.type='file';i.accept='.json,application/json';i.onchange=async()=>{try{const d=readCopy([await i.files[0].text()]),n=countOf(d);ask('Dit bestand terugzetten?','Terugzetten',()=>restore(d),`Er staan ${n} trainingen in. Alles op dit toestel wordt erdoor vervangen.`)}catch(e){sheet(`<h3>Terugzetten lukt niet</h3><p>${esc(e?.message&&!(e instanceof Error)?e.message:'Dit bestand is niet te lezen.')}</p><button class="wide" data-a="shut">Sluiten</button>`)}};i.click()},
 xremove:()=>ask('Oefening verwijderen?','Verwijderen',()=>{const id=V.id;Object.values(S.ro).forEach(r=>{if(r.items.some(i=>i.exId===id)){r.items=r.items.filter(i=>i.exId!==id);put('ro',r)}});del('ex',id);go('exercises')},'Hij verdwijnt ook uit je routines. Oude trainingen blijven bewaard.')
 };
-const drop=()=>{dead.add(S.active.id);S.active=null;saveActive();go('home')};
-document.addEventListener('click',e=>{const b=e.target.closest('[data-a]');if(b&&!b.disabled)A[b.dataset.a](b.dataset)});
+const drop=()=>{tStop(null);dead.add(S.active.id);S.active=null;saveActive();go('home')};
+document.addEventListener('click',e=>{const b=e.target.closest('[data-a]');if(b&&!b.disabled)A[b.dataset.a](b.dataset,b)});
 document.addEventListener('keydown',e=>{if(e.key!=='Enter')return;if(e.target.id==='nv')A.varOk();else if(e.target.id==='q'&&$('[data-a=create]'))A.create();else if(e.target.matches('.sets input'))e.target.blur()});
 const I={
 rname:v=>{const r=S.ro[V.id];r.name=v.trim()||'Nieuwe routine';put('ro',r)},
@@ -709,7 +798,7 @@ wname:v=>{edit.name=v.trim()||'Training'},
 wdate:v=>{if(!v)return;const[y,m,d]=v.split('-').map(Number),o=new Date(edit.start),n=new Date(o);n.setFullYear(y,m-1,d);if(edit.end)edit.end=new Date(new Date(edit.end).getTime()+n-o).toISOString();edit.entries.forEach(e=>{if(e.t)e.t=new Date(+new Date(e.t)+(n-o)).toISOString()});edit.start=n.toISOString()},
 wnote:v=>{cur().note=v;changed()},enote:v=>{cur().entries[open].note=v;changed()},
 set:(v,d)=>{const s=cur().entries[open].sets[d.n],n=num(v);s[d.k]=n!=null&&d.k!=='kg'?Math.round(n):n;
-  if(d.k==='reps'){delete s.rir;s.done=n>0;const e=cur().entries[open];if(s.done&&V.v==='workout')e.t??=new Date().toISOString();if(s.done&&s.kg==null){const g=ghosts(cur().entries[open],cur()).g[d.n];if(g){s.kg=g.kg;$(`#s${d.n}kg`).value=f(g.kg)}}}
+  if(d.k==='reps'){delete s.rir;const was=s.done;s.done=n>0;if(s.done&&!was)rested();const e=cur().entries[open];if(s.done&&V.v==='workout')e.t??=new Date().toISOString();if(s.done&&s.kg==null){const g=ghosts(cur().entries[open],cur()).g[d.n];if(g){s.kg=g.kg;$(`#s${d.n}kg`).value=f(g.kg)}}}
   changed();patch()},
 q:v=>{q=v;$('#picks').innerHTML=pickList()},
 xname:v=>{const x=S.ex[V.id];if(v.trim()){x.name=v.trim();put('ex',x)}},
@@ -721,6 +810,7 @@ document.addEventListener('input',e=>{const d=e.target.dataset;if(d.i)I[d.i](e.t
 document.addEventListener('focusin',e=>{if(e.target.matches('.sets input'))setTimeout(()=>e.target.select?.(),0)});
 document.addEventListener('change',e=>{const c=e.target.dataset.c,v=e.target.value;
   if(c==='evar'){cur().entries[open].varId=v||null;changed();render()}
+  if(c==='cbool'){S.cfg[e.target.dataset.k]=e.target.checked?1:0;queue('state/settings',copy(S.cfg));if(T.end)plan()}
   if(c==='xva'){V.va=v;render()}
   if(c==='xmus'){const x=S.ex[V.id],[m,...b]=[0,1,2].map(i=>$('#xm'+i).value);if(m)x.muscle=m;x.sec=[...new Set(b)].filter(k=>k&&k!==x.muscle);put('ex',x);render()}});
 
