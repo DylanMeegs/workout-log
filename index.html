@@ -110,6 +110,7 @@ label>*{margin-top:4px;color:var(--ink)}
 .pl i.d{background:var(--red);border-color:var(--red)}
 .body{padding:0 0 20px}.body>*+*{margin-top:12px}
 .adv{background:var(--fill);border-radius:8px;padding:10px 12px}
+.adv button:not(.pri){background:var(--bg)}
 .adv b{display:block;font:700 21px/1.15 var(--head)}
 .sets{display:grid;grid-template-columns:40px repeat(3,minmax(0,1fr)) 48px;gap:8px}
 .sets>span{font-size:14px;color:var(--soft);text-align:center}
@@ -479,9 +480,9 @@ function focus(){
     const h=past(e.exId,e.varId||null),d=h[1]?compare(h[0].sets,h[1].sets):null,d2=h[2]?compare(h[1].sets,h[2].sets):null;
     const long=h[3]?compare(h[0].sets,h[3].sets):null,px=h[3]?parts(h[0].sets)-parts(h[3].sets):0;
     const add=(p,t)=>out.push({p,e,t});
-    if(d!=null&&cls(d)==='down'&&d2!=null&&cls(d2)==='down')add(4,'Twee keer achter elkaar minder. Kijk naar slaap, eten en rust, of doe een keer een set minder.');
+    if(d!=null&&cls(d)==='down'&&d2!=null&&cls(d2)==='down')add(4,'Twee keer achter elkaar minder. Kijk naar slaap, eten en rust.');
     else if(d!=null&&cls(d)==='down')add(3,`Ging ${pct(d)} ten opzichte van de keer ervoor. Probeer eerst je oude niveau terug te pakken.`);
-    else if(long!=null&&cls(long)!=='up'&&!(cls(long)==='flat'&&px>0))add(2,`Drie trainingen zonder vooruitgang. Probeer ${parts(h[0].sets)?'':'partials aan het einde van je laatste set, '}een set extra of een andere uitvoering.`);
+    else if(long!=null&&cls(long)!=='up'&&!(cls(long)==='flat'&&px>0))add(2,`Drie trainingen zonder vooruitgang. ${parts(h[0].sets)?'Probeer op je eerste set één rep meer.':'Probeer partials aan het einde van je laatste set.'}`);
   }
   return out.sort((a,b)=>b.p-a.p).slice(0,4);
 }
@@ -502,6 +503,139 @@ function week(){
   return`<h2>Directe sets, laatste 7 dagen</h2><p class="key sm soft"><span><i></i>Direct</span><span><i class="h"></i>Indirect, telt half</span><span><i class="z"></i>Doel: ${f(lo)} tot ${f(hi)}</span></p>`+
   Object.entries({...GR,...(rest.length?{Overig:rest}:{})}).map(([g,l])=>[g,l.filter(k=>m[k])]).filter(x=>x[1].length).map(([g,l])=>`<h3 class="mh">${g}</h3><dl class="mus">${l.map(row).join('')}</dl>`).join('')+
   `<p class="soft sm">Het getal is je directe sets, en in hoeveel trainingen. Partials maken een set zwaarder: 8 reps + 4 partials telt als ${f(1+cfg().pw/200)} set. Opwarmsets tellen niet mee.</p>`;
+}
+
+/* ---------- Trend per spier en proefjes ----------
+   Kracht per oefening en uitvoering is de beste set van die keer (geschatte 1RM). Elke eerdere set voor dezelfde spier
+   kost ongeveer 1% kracht; daar corrigeert de app voor, zodat een andere volgorde niet als groei of verlies telt. */
+const DAY=864e5,TIRED=.01,OPT=['Voorste delta','Onderarmen','Onderrug'];
+const mean=l=>l.reduce((a,b)=>a+b,0)/l.length;
+/* Sets voor dezelfde spier die in deze training al gedaan waren; meewerkende spieren tellen half. */
+function before(w){
+  const m=IX.pre??=new Map();if(m.has(w))return m.get(w);
+  const es=w.entries.filter(e=>work(e).length),sum={},r=new Map();
+  if(es.every(e=>e.t))es.sort((a,b)=>a.t.localeCompare(b.t));
+  for(const e of es){const x=S.ex[e.exId]||e,n=work(e).length;r.set(e,sum[x.muscle]||0);sum[x.muscle]=(sum[x.muscle]||0)+n;for(const k of secOf(x))sum[k]=(sum[k]||0)+n/2}
+  m.set(w,r);return r;
+}
+/* Metingen van een spier tussen twee tijdstippen, per oefening met uitvoering. */
+function points(m,from,to){
+  const by=index().by,g={};
+  for(const x of Object.values(S.ex))if(x.muscle===m)for(const{w,e,sets}of by[x.id]||[]){
+    const t=+new Date(w.start);if(t<=from)break;if(t>to)continue;
+    const k=Math.max(...sets.map(e1));if(k>0)(g[x.id+'|'+(e.varId||'')]??=[]).push({t:t/DAY,y:Math.log(k)+TIRED*before(w).get(e),w:w.id});
+  }
+  /* Meer dan 20% van het midden af is een ander apparaat of een tikfout. */
+  return Object.values(g).map(l=>{const s=l.map(p=>p.y).sort((a,b)=>a-b),h=s.length>>1,c=s.length%2?s[h]:(s[h-1]+s[h])/2;return l.filter(p=>Math.abs(p.y-c)<.2)});
+}
+/* Gemiddelde verandering per 4 weken, met marge (ongeveer 95%). */
+function trend(m,days,to=Date.now()){
+  let xx=0,xy=0,n=0;const P=[];
+  for(const l of points(m,to-days*DAY,to)){
+    if(l.length<4)continue;
+    const a=mean(l.map(p=>p.t)),b=mean(l.map(p=>p.y));n+=l.length;
+    for(const p of l){const x=p.t-a,y=p.y-b;xx+=x*x;xy+=x*y;P.push({x,y,w:p.w,t:p.t})}
+  }
+  if(n<6||!xx||Math.max(...P.map(p=>p.t))-Math.min(...P.map(p=>p.t))<21)return null;
+  const b=xy/xx,c={};for(const p of P)c[p.w]=(c[p.w]||0)+p.x*(p.y-b*p.x);
+  const G=Object.keys(c).length;if(G<5)return null;
+  const e=1.96*28*Math.sqrt(Object.values(c).reduce((t,v)=>t+v*v,0)*G/(G-1))/xx,r=b*28;
+  return{r,e,n,s:r-e>0?'up':r+e<0?'down':e>.025?'unsure':'flat'};
+}
+/* Gemiddeld per week over de laatste 8 weken. */
+function load(m,to=Date.now()){
+  const o={d:0,i:0};
+  for(const w of all()){const t=+new Date(w.start);if(t>to)continue;if(t<=to-56*DAY)break;
+    for(const e of w.entries){const x=S.ex[e.exId]||e,n=stim(e)/8;if(x.muscle===m)o.d+=n;else if(secOf(x).includes(m))o.i+=n}}
+  return o;
+}
+const since=d=>Date.now()-d*DAY;
+const doneIn=(id,from,to=Date.now())=>(index().by[id]||[]).filter(p=>{const t=+new Date(p.w.start);return t>from&&t<=to});
+/* Per spier de volgende stap om te proberen: meer sets, minder sets of een andere volgorde. */
+function ideas(){
+  const c=cfg(),out=[],hist=c.trs||[],no=c.trNo||{};
+  for(const m of Object.values(GR).flat()){
+    if(OPT.includes(m)||hist.some(h=>h.m===m&&+new Date(h.end)>since(56)))continue;
+    const l=load(m);if(!l.d)continue;
+    const t=trend(m,84),long=trend(m,182),low=l.d<c.goal-.5;
+    if(t?.s==='up'||(!low&&t?.s!=='down'&&!(t?.s==='flat'&&long&&long.s!=='up')))continue;
+    const xs=Object.values(S.ex).filter(x=>x.muscle===m&&!x.off).map(x=>({x,n:doneIn(x.id,since(56)).length,ro:routines().filter(r=>r.items.some(i=>i.exId===x.id))})).filter(o=>o.n>1&&o.ro.length).sort((a,b)=>b.n-a.n);
+    const two=xs.map(o=>({...o,ro:o.ro.filter(r=>r.items.find(i=>i.exId===o.x.id).sets>1)})).find(o=>o.ro.length);
+    const late=xs.map(o=>({...o,b:mean(doneIn(o.x.id,since(56)).map(p=>before(p.w).get(p.e)||0)),ro:o.ro.filter(r=>r.items.findIndex(i=>exOf(i.exId).muscle===m)<r.items.findIndex(i=>i.exId===o.x.id))})).filter(o=>o.b>=2&&o.ro.length).sort((a,b)=>b.b-a.b)[0];
+    const opt=[];
+    if(low&&xs[0])opt.push({kind:'more',...xs[0]});
+    if(!low&&l.d+l.i/2>=c.goalHi&&two)opt.push({kind:'less',...two});
+    if(late)opt.push({kind:'order',...late});
+    if(!low&&l.d+l.i/2<c.goalHi&&xs[0])opt.push({kind:'more',...xs[0]});
+    const o=opt.find(o=>!(+new Date(no[m+'|'+o.kind]||0)>since(56))&&!hist.some(h=>h.m===m&&h.kind===o.kind&&+new Date(h.end)>since(182)));
+    if(o)out.push({m,t,l,...o,p:low&&t&&t.r<.01?0:t?.s==='down'?1:t?2:3});
+  }
+  return out.sort((a,b)=>a.p-b.p||(a.t?.r??0)-(b.t?.r??0));
+}
+const pm=t=>`${pct(t.r)} (marge ${f(t.e*100,1)})`;
+const does=(k,n)=>({more:`1 set ${n} erbij`,less:`1 set ${n} minder`,order:`${n} vooraan`})[k];
+const why=o=>{const t=o.t?`${o.t.s==='down'?'Gaat achteruit':o.t.s==='flat'?'Staat ongeveer stil':'Gaat niet duidelijk vooruit'}: ${pm(o.t)} per 4 weken. `:'Nog te weinig metingen voor een trend. ',v=`${f(o.l.d,1)} directe sets per week`;
+  return t+({more:o.l.d<cfg().goal?`Met ${v} zit je onder je doel van ${f(cfg().goal)}.`:`Je doet ${v}, dus er is ruimte voor meer.`,less:`Je doet ${v} en ${f(o.l.i,1)} indirecte. Misschien herstel je beter met minder.`,order:`${esc(o.x.name)} komt nu na gemiddeld ${f(o.b,1)} sets voor dezelfde spier.`})[o.kind]};
+/* Uitkomst: niveau tijdens de proef tegenover dezelfde tijd ervoor, omgerekend naar 4 weken. */
+function result(tr){
+  const s=+new Date(tr.start),to=Math.min(Date.now(),s+tr.days*DAY);let W=0,D=0,X=0,q=0,df=0;
+  for(const l of points(tr.m,s-tr.days*DAY,to)){
+    const a=l.filter(p=>p.t*DAY<s),b=l.filter(p=>p.t*DAY>=s);if(a.length<2||b.length<2)continue;
+    const w=a.length*b.length/l.length,ay=mean(a.map(p=>p.y)),by=mean(b.map(p=>p.y));
+    W+=w;D+=w*(by-ay);X+=w*(mean(b.map(p=>p.t))-mean(a.map(p=>p.t)));
+    for(const p of a)q+=(p.y-ay)**2;for(const p of b)q+=(p.y-by)**2;df+=l.length-2;
+  }
+  if(!W||df<4)return null;
+  const r=D/X*28,e=1.96*Math.sqrt(q/df/W)/(X/W)*28,d=tr.was?r-tr.was.r:null,m=tr.was?Math.hypot(e,tr.was.e):null;
+  return{r,e,s:d==null?'unsure':d>m?'up':d<-m?'down':'unsure'};
+}
+/* Gemiddeld aantal sets per keer, om te zien of de wijziging ook echt gedaan is. */
+const perDay=(tr,a,b)=>{const l=doneIn(tr.ex,a,b).map(p=>p.sets.length);return l.length?mean(l):null};
+const trDay=tr=>Math.max(1,Math.ceil((Date.now()-new Date(tr.start))/DAY)),trOver=tr=>trDay(tr)>tr.days;
+const saveCfg=()=>queue('state/settings',copy(S.cfg));
+/* Routines aanpassen, en later alleen die aanpassing weer terugdraaien. */
+function applyTrial(o){
+  const ch=[];
+  for(const r of o.ro){
+    const i=r.items.findIndex(x=>x.exId===o.x.id),it=r.items[i];if(!it)continue;
+    if(o.kind==='order'){const j=r.items.findIndex(x=>exOf(x.exId).muscle===o.m);ch.push({ro:r.id,after:r.items[i-1]?.exId??null});r.items.splice(j,0,...r.items.splice(i,1))}
+    else{const d=o.kind==='more'?1:-1;it.sets=Math.max(1,it.sets+d);ch.push({ro:r.id,d})}
+    put('ro',r);
+  }
+  return ch;
+}
+function undoTrial(tr){
+  for(const c of tr.ch){
+    const r=S.ro[c.ro],i=r?r.items.findIndex(x=>x.exId===tr.ex):-1;if(i<0)continue;
+    if(c.d)r.items[i].sets=Math.max(1,r.items[i].sets-c.d);
+    else{const[it]=r.items.splice(i,1),j=c.after==null?-1:r.items.findIndex(x=>x.exId===c.after);r.items.splice(c.after!=null&&j<0?i:j+1,0,it)}
+    put('ro',r);
+  }
+}
+function endTrial(keepIt){
+  const tr=S.cfg.tr;if(!tr)return;if(!keepIt)undoTrial(tr);
+  const{ch,...h}=tr;S.cfg.trs=[...(S.cfg.trs||[]),{...h,end:new Date().toISOString(),kept:!!keepIt,res:trOver(tr)?result(tr):null}].slice(-40);
+  delete S.cfg.tr;saveCfg();
+}
+let ideaN=0;
+function trialBox(){
+  const tr=S.cfg.tr;
+  if(tr){
+    const n=esc(exOf(tr.ex).name),r=result(tr),s=+new Date(tr.start),over=trOver(tr),a=perDay(tr,s-56*DAY,s),b=perDay(tr,s-1),k=points(tr.m,s-1,Date.now()).flat().length;
+    const did=tr.kind!=='order'&&a!=null&&b!=null?` Je deed gemiddeld ${f(b,1)} ${f(b,1)==='1'?'set':'sets'} per keer, eerst ${f(a,1)}.`:'';
+    if(!over)return`<h2>Proefje: ${esc(tr.m.toLowerCase())}</h2><div class="adv"><b>${does(tr.kind,n)}</b><p class="sm">Dag ${trDay(tr)} van ${tr.days}, ${k} ${k===1?'meting':'metingen'}.${did} Blijf bij dezelfde uitvoeringen, dan is de uitkomst eerlijk.</p><div class="tools" style="margin-top:10px"><button data-a="trStop">Stoppen</button></div></div>`;
+    const off=tr.kind!=='order'&&a!=null&&b!=null&&Math.abs(b-a)<.4;
+    return`<h2>Proefje klaar: ${esc(tr.m.toLowerCase())}</h2><div class="adv"><b>${!r?'Te weinig metingen':r.s==='up'?'Dit lijkt te helpen':r.s==='down'?'Dit lijkt niet te helpen':'Geen duidelijk verschil'}</b><p class="sm">${does(tr.kind,n)}, ${tr.days/7} weken. ${r?`Tijdens de proef ${pm(r)} per 4 weken${tr.was?`, ervoor ${pm(tr.was)}`:''}.`:'Doe de oefeningen vaker met dezelfde uitvoering.'}${did}${off?' De wijziging is dus nauwelijks gedaan en de uitkomst zegt weinig.':''}</p><div class="tools" style="margin-top:10px"><button class="${r?.s==='up'?'pri':''}" data-a="trKeep">Houden</button><button class="${r?.s==='down'?'pri':''}" data-a="trUndo">Terugdraaien</button>${tr.days<84?`<button class="${!r||r.s==='unsure'?'pri':''}" data-a="trMore">4 weken langer</button>`:''}</div></div>`;
+  }
+  const l=ideas();if(!l.length)return'';
+  const o=l[ideaN%l.length];
+  return`<h2>Voorstel: ${esc(o.m.toLowerCase())}</h2><div class="adv"><b>${does(o.kind,esc(o.x.name))}</b><p class="sm">${why(o)}</p><div class="tools" style="margin-top:10px"><button class="pri" data-a="trAsk" data-m="${esc(o.m)}">Proefje van 4 weken</button>${l.length>1?'<button data-a="trNext">Ander voorstel</button>':''}<button data-a="trNo" data-m="${esc(o.m)}">Niet doen</button></div></div>`;
+}
+function trends(){
+  const l=Object.values(GR).flat().map(m=>({m,t:trend(m,84)})).filter(x=>x.t).sort((a,b)=>b.t.r-a.t.r);
+  if(!l.length)return'';
+  const w={up:'vooruit',down:'achteruit',flat:'gelijk',unsure:'onduidelijk'};
+  return`<h2>Kracht per spier, 12 weken</h2><ul class="list">${l.map(({m,t})=>`<li class="row" style="padding:9px 0"><span class="g">${esc(m)}<br><span class="soft sm">${pct(t.r)}, marge ${f(t.e*100,1)}</span></span><span class="${t.s==='unsure'?'soft sm':'tag '+t.s}">${w[t.s]}</span></li>`).join('')}</ul><p class="soft sm" style="margin-top:8px">Verandering per 4 weken in geschatte 1RM. Is de marge groter dan de verandering, dan kan het toeval zijn. Kracht is een aanwijzing voor spiergroei, geen meting ervan.</p>`;
 }
 
 /* ---------- Schermen ---------- */
@@ -530,8 +664,8 @@ home(){
   if(isEmpty()&&!LINK.url)h+='<div class="dash"><span>Heb je al trainingen in Google Drive staan?</span><button data-a="settings">Koppelen</button></div>';
   if(w){
     const fo=focus();
-    h+='<h2>Hier kun je winnen</h2>'+(fo.length?`<ul class="list">${fo.map(x=>`<li><button class="item" data-a="exercise" data-id="${x.e.exId}" data-var="${x.e.varId||''}"><span><b>${esc(nameOf(x.e))}${varName(x.e)?', '+esc(varName(x.e)):''}</b>${x.t}</span></button></li>`).join('')}</ul>`:`<p>${ws.length<2?'Na een paar trainingen zie je hier welke oefeningen aandacht nodig hebben.':'Geen oefening gaat achteruit of staat stil. Volg het advies in je training.'}</p>`);
-    h+=week();
+    h+=trialBox()+'<h2>Hier kun je winnen</h2>'+(fo.length?`<ul class="list">${fo.map(x=>`<li><button class="item" data-a="exercise" data-id="${x.e.exId}" data-var="${x.e.varId||''}"><span><b>${esc(nameOf(x.e))}${varName(x.e)?', '+esc(varName(x.e)):''}</b>${x.t}</span></button></li>`).join('')}</ul>`:`<p>${ws.length<2?'Na een paar trainingen zie je hier welke oefeningen aandacht nodig hebben.':'Geen oefening gaat achteruit of staat stil. Volg het advies in je training.'}</p>`);
+    h+=trends()+week();
     h+=`<h2>Vorige trainingen</h2><ul class="list">${ws.slice(0,5).map(wrow).join('')}</ul>`;
   }
   return h+'<p style="margin-top:24px"><button data-a="settings">Instellingen en formule</button></p>';
@@ -591,7 +725,7 @@ settings(){
   <h2>Rusttimer</h2><button class="wide" data-a="tPick">Rusttijd: ${mmss(c.rest)}</button><label class="chk"><input type="checkbox" data-c="cbool" data-k="auto" ${c.auto?'checked':''}>Start vanzelf als een set klaar is</label><label class="chk"><input type="checkbox" data-c="cbool" data-k="snd" ${c.snd?'checked':''}>Geluid als de rust voorbij is</label>
   <h2>Back-up en health dashboard</h2>${dashBox(true)}${LINK.url?`<p class="soft sm" style="margin-top:8px">Na elke training en wijziging gaat er een back-up naar de map Workout app in je Google Drive, en een export naar Workout log exports voor je health dashboard.</p><div class="tools" style="margin-top:12px"><button data-a="unlink">Ontkoppelen</button></div>`:`<p style="margin:12px 0">Koppel de app aan je eigen Google Drive. Dat doe je één keer.</p><ol class="steps"><li>Kopieer de code.<br><button data-a="copyCode" style="margin-top:6px">Code kopiëren</button></li><li>Open <a href="https://script.google.com/home/projects/create" target="_blank" rel="noopener" style="color:inherit">een nieuw Google-script</a>, vervang alles door de code en bewaar.</li><li>Kies Implementeren, Nieuwe implementatie, type Web-app. Uitvoeren als: ik. Toegang: iedereen. Geef toestemming.</li><li>Kopieer de link van de web-app en plak hem hier. Deel hem met niemand.</li></ol><label style="margin-top:12px">Link van de web-app<input id="lurl" inputmode="url" autocomplete="off" placeholder="https://script.google.com/macros/s/…/exec"></label><p id="lmsg" class="sm" role="status" style="margin:8px 0"></p><button class="pri wide" data-a="link">Koppelen</button>`}
   <div class="tools" style="margin-top:12px"><button data-a="saveFile">Back-up als bestand</button><button data-a="openFile">Bestand terugzetten</button></div>
-  <h2>Zo werkt het advies</h2><div class="stack"><p>Eerst komen er reps bij, daarna gewicht. Haal je in elke set ${c.hi} volledige reps, dan gaat het gewicht ongeveer ${f(c.pct)}% omhoog, afgerond op stappen van ${f(c.step)} kg. Anders blijft het gewicht staan en probeer je een rep meer.</p><p>De Amerikaanse sportartsenvereniging ACSM adviseert 2 tot 10% erbij zodra je 1 tot 2 reps boven je doel komt. In een studie van 8 weken gaf meer reps doen ongeveer evenveel spiergroei als meer gewicht pakken.</p><p>Beter of minder is het gemiddelde verschil per set in geschatte 1RM: gewicht × (1 + reps / 30). Alleen volledige reps tellen daarin mee. Zijn gewicht en reps gelijk, dan zie je of je meer of minder partials deed. Alleen dezelfde uitvoering wordt vergeleken.</p>
+  <h2>Zo werkt het advies</h2><div class="stack"><p>Eerst komen er reps bij, daarna gewicht. Haal je in elke set ${c.hi} volledige reps, dan gaat het gewicht ongeveer ${f(c.pct)}% omhoog, afgerond op stappen van ${f(c.step)} kg. Anders blijft het gewicht staan en probeer je een rep meer.</p><p>De Amerikaanse sportartsenvereniging ACSM adviseert 2 tot 10% erbij zodra je 1 tot 2 reps boven je doel komt. In een studie van 8 weken gaf meer reps doen ongeveer evenveel spiergroei als meer gewicht pakken.</p><p>De trend per spier is de gemiddelde verandering van je beste set per oefening en uitvoering, over 12 weken. In je eigen log kostte elke eerdere set voor dezelfde spier ongeveer 1% kracht. Daar corrigeert de app voor. Een proefje vergelijkt je niveau tijdens de proef met dezelfde tijd ervoor. Vier weken is kort, dus alleen een groot verschil is duidelijk te zien.</p><p>Beter of minder is het gemiddelde verschil per set in geschatte 1RM: gewicht × (1 + reps / 30). Alleen volledige reps tellen daarin mee. Zijn gewicht en reps gelijk, dan zie je of je meer of minder partials deed. Alleen dezelfde uitvoering wordt vergeleken.</p>
   <p>Partials aan het einde van een set tellen mee als extra trainingsvolume. Doe je er evenveel als reps, dan telt de set als ${f(1+c.pw/100)} set. In een studie van 10 weken groeide de kuit 9,6% met partials na falen en 6,7% zonder. In een andere studie gaf de helft van de sets, aangevuld met partials, evenveel groei als alle sets zonder. Dat is alleen gemeten bij kuiten van ongetrainde mannen, dus de app telt partials voorzichtig: voor ${f(c.pw)}%.</p><p>Het weekdoel is ${f(c.goal)} tot ${f(c.goalHi)} directe sets per spier, bijvoorbeeld 2 trainingen van 2 tot 4 sets. In een analyse van 67 studies was ongeveer 4 sets per week genoeg voor meetbare spiergroei, waarbij een indirecte set half telt. Tot 10 sets leverde elke set het meeste op. Meer kan nog iets extra geven, maar steeds minder per set.</p>
   <p class="soft sm"><a href="https://sportrxiv.org/index.php/server/preprint/view/460" style="color:inherit">Pelland e.a.</a>, <a href="https://pmc.ncbi.nlm.nih.gov/articles/PMC11847862/" style="color:inherit">Larsen e.a., 2025</a>, <a href="https://ro.ecu.edu.au/ecuworks2022-2026/7935" style="color:inherit">studie met gelijk volume</a>, <a href="https://pubmed.ncbi.nlm.nih.gov/19204579/" style="color:inherit">ACSM, 2009</a> en <a href="https://peerj.com/articles/14142" style="color:inherit">Plotkin e.a., 2022</a></p></div>`;
 }};
@@ -603,13 +737,30 @@ const ph=(s,G)=>s.done?'0':f(G?.part??0);
 function panel(e,i,w){
   const{p,a,g}=ghosts(e,w),x=exOf(e.exId),vs=varsOf(x);let n=0;
   return`<div class="body"><div class="row" style="align-items:end"><label class="g">Uitvoering<select id="evar" data-c="evar"><option value="">Kies uitvoering</option>${vs.map(v=>`<option value="${v.id}" ${v.id===e.varId?'selected':''}>${esc(v.name)}</option>`).join('')}</select></label><button data-a="newVar" data-for="entry" aria-label="Nieuwe uitvoering" style="width:50px;font-size:22px;padding:0">+</button></div>
-  <div class="adv">${a?`<b>Doel: ${advHead(a)}</b><p class="sm">${a.why}</p><p class="sm soft" style="margin-top:6px">Vorige keer (${day(p.w.start)}): ${lines(p.sets)}${p.e.note?`. ${esc(p.e.note)}`:''}</p>`:`<p class="sm">Eerste keer${e.varId?' met deze uitvoering':''}. Kies een gewicht waarmee je ${x.lo??cfg().lo} tot ${x.hi??cfg().hi} reps haalt. Daarna krijg je hier een doel.</p>`}</div>
+  <div class="adv">${a?`<b>Doel: ${advHead(a)}</b><p class="sm">${a.why}</p><p class="sm soft" style="margin-top:6px">Vorige keer (${day(p.w.start)}): ${lines(p.sets)}${p.e.note?`. ${esc(p.e.note)}`:''}</p>`:`<p class="sm">Eerste keer${e.varId?' met deze uitvoering':''}. Kies een gewicht waarmee je ${x.lo??cfg().lo} tot ${x.hi??cfg().hi} reps haalt. Daarna krijg je hier een doel.</p>`}${w===S.active&&S.cfg.tr&&!trOver(S.cfg.tr)&&x.muscle===S.cfg.tr.m?`<p class="sm" style="margin-top:6px">Proefje, dag ${trDay(S.cfg.tr)} van ${S.cfg.tr.days}: ${e.exId===S.cfg.tr.ex?does(S.cfg.tr.kind,esc(x.name))+'. ':''}Blijf bij dezelfde uitvoering.</p>`:''}</div>
   <div class="sets"><span>Set</span><span>Kg</span><span>Reps</span><span>Partials</span><span></span>${e.sets.map((s,j)=>{if(!s.warm)n++;const G=g[j]||{};return`<button data-a="setmenu" data-n="${j}" aria-label="Opties voor set ${j+1}">${s.warm?'W':n}</button>${['kg','reps','part'].map(k=>`<input id="s${j}${k}" data-i="set" data-n="${j}" data-k="${k}" inputmode="${k==='kg'?'decimal':'numeric'}" autocomplete="off" aria-label="${{kg:'Kilo',reps:'Reps',part:'Partials'}[k]} set ${j+1}" value="${f(s[k])}" placeholder="${k==='part'?ph(s,G):f(G[k])}">`).join('')}<button class="ok" data-a="done" data-n="${j}" aria-pressed="${!!s.done}" aria-label="Set ${j+1} klaar"><svg viewBox="0 0 24 24"><path d="M4 12l6 6L20 6"/></svg></button>`}).join('')}</div>
   <button class="wide" data-a="addSet">+ Set</button>
   <label>Notitie<textarea id="enote" data-i="enote" rows="2" placeholder="Bijvoorbeeld: stoel op stand 4">${esc(e.note||'')}</textarea></label>
   <div class="tools"><button data-a="exhist">Historie</button><button data-a="pick" data-for="swap">Vervang</button><button data-a="edel">Haal weg</button></div></div>`;
 }
+/* Een gewijzigde oude training niet ongemerkt weggooien. */
+const leaveEdit=fn=>!eq(clean(edit),clean(getW(edit.id)?{...copy(getW(edit.id)),entries:copy(getW(edit.id).entries).map(e=>({...e,sets:e.sets.map(s=>({...s,done:true}))}))}:edit))?ask('Wijzigingen niet bewaren?','Niet bewaren',fn):fn();
+/* Terugknop van Android: buiten Home staat er één stap extra in de geschiedenis. Terug gaat dan eerst naar Home; daar sluit de app. */
+let leaving=false;
+function guard(){
+  if(leaving)return;
+  const on=!!history.state?.away,want=V.v!=='home';
+  if(want&&!on)history.pushState({away:1},'');
+  else if(!want&&on){leaving=true;history.back()}
+}
+addEventListener('popstate',()=>{
+  if(leaving){leaving=false;return guard()}
+  if(dlg.open){shut();return guard()}
+  if(V.v==='edit'){guard();leaveEdit(()=>{edit=null;go('home')})}
+  else if(V.v!=='home')go('home');
+});
 function render(){
+  guard();
   $('#view').innerHTML=(VIEWS[V.v]||VIEWS.home)();
   const t={routine:'routines',detail:'history',edit:'history',exercise:'exercises',settings:'home'}[V.v]||V.v;
   $('#nav').hidden=V.v==='workout'||V.v==='edit';
@@ -760,6 +911,13 @@ rdel:d=>{const r=S.ro[V.id];r.items.splice(d.n,1);put('ro',r);render()},
 rcopy:()=>{const r=copy(S.ro[V.id]);r.id=uid();r.name+=' kopie';put('ro',r);go('routine',{id:r.id})},
 rremove:()=>ask('Routine verwijderen?','Verwijderen',()=>{del('ro',V.id);go('routines')},'Je oude trainingen blijven bewaard.'),
 pick:d=>{pickFor=d.for;q='';sheet(`<h3>${pickFor==='swap'?'Vervang door':'Kies een oefening'}</h3><input id="q" data-i="q" placeholder="Zoek of typ een nieuwe naam" autocomplete="off" aria-label="Zoek oefening"><div id="picks">${pickList()}</div>`)},
+trNext:()=>{ideaN++;render()},
+trNo:d=>{const o=ideas().find(o=>o.m===d.m);if(o){S.cfg.trNo={...S.cfg.trNo,[o.m+'|'+o.kind]:new Date().toISOString()};saveCfg()}render()},
+trAsk:d=>{const o=ideas().find(o=>o.m===d.m);if(!o)return render();const n=doneIn(o.x.id,since(56)).length/8,to=o.l.d+(o.kind==='more'?n:-n);
+  ask(`Proefje: ${does(o.kind,esc(o.x.name))}`,'Start proefje',()=>{S.cfg.tr={m:o.m,kind:o.kind,ex:o.x.id,start:new Date().toISOString(),days:28,was:o.t?{r:o.t.r,e:o.t.e}:null,ch:applyTrial(o)};saveCfg();ideaN=0;render()},
+  `De app past ${o.ro.length===1?'deze routine':'deze routines'} aan: ${o.ro.map(r=>esc(r.name)).join(', ')}.${o.kind==='order'?'':` Je gaat van ongeveer ${f(o.l.d,1)} naar ${f(to,1)} directe sets per week.${o.kind==='less'&&to<cfg().goal?' Dat is bewust even onder je doel.':''}`} Na 4 weken zie je of het hielp. Je kunt altijd stoppen, dan gaan je routines terug.`)},
+trStop:()=>ask('Proefje stoppen?','Stoppen en terugdraaien',()=>{endTrial(false);render()},'De aanpassing in je routines gaat er weer uit. Je trainingen blijven staan.'),
+trKeep:()=>{endTrial(true);render()},trUndo:()=>{endTrial(false);render()},trMore:()=>{S.cfg.tr.days+=28;saveCfg();render()},
 choose:d=>chosen(d.id),chooseLib:d=>{const x=LIB.find(x=>x.name===d.name);chosen(makeEx(x.name,x.muscle,x.sec).id)},
 create:()=>{newName=q.trim();sheet(`<h3>${esc(newName)}</h3>${musForm({},i=>`id="nm${i}"`)}<button class="pri wide" data-a="createOk">Toevoegen</button>`)},
 createOk:()=>{const[m,...b]=[0,1,2].map(i=>$('#nm'+i).value);if(!m)return $('#nm0').focus();chosen(makeEx(newName,m,[...new Set(b)].filter(k=>k&&k!==m)).id)},
@@ -782,7 +940,7 @@ discard:()=>ask('Training weggooien?','Weggooien',drop,'Alles van vandaag verdwi
 detail:d=>go('detail',{id:d.id,back:here()}),
 exercise:d=>go('exercise',{id:d.id,va:d.var,back:here()}),
 editW:()=>{edit=copy(getW(V.id));edit.entries.forEach(e=>e.sets.forEach(s=>{s.done=true}));open=0;go('edit',{id:V.id,back:V.back})},
-cancelEdit:()=>{const ch=!eq(clean(edit),clean(getW(edit.id)?{...copy(getW(edit.id)),entries:copy(getW(edit.id).entries).map(e=>({...e,sets:e.sets.map(s=>({...s,done:true}))}))}:edit));const fn=()=>go('detail',{id:V.id,back:V.back});ch?ask('Wijzigingen niet bewaren?','Niet bewaren',fn):fn()},
+cancelEdit:()=>leaveEdit(()=>go('detail',{id:V.id,back:V.back})),
 saveEdit:()=>{const o=clean(edit);if(!o.entries.length)return A.wremove();put('wo',o);go('detail',{id:o.id,back:V.back})},
 wremove:()=>ask('Training verwijderen?','Verwijderen',()=>{del('wo',edit.id);go('history')},'Dit kan niet ongedaan worden gemaakt.'),
 xoff:()=>{const x=S.ex[V.id];if(x.off)delete x.off;else x.off=true;put('ex',x);render()},toDash:()=>toDash(),link:()=>link(),
