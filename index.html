@@ -269,7 +269,7 @@ function rowsOf(w){
     for(;;){k=`${p2(t.getDate())}/${p2(t.getMonth()+1)}/${t.getFullYear()}","${p2(t.getHours())}:${p2(t.getMinutes())}`;if(!used.has(k+e.exId))break;t=new Date(+t+6e4)}
     used.add(k+e.exId);
     const own=(e.note||'').trim(),va=varName(e),low=own.toLowerCase();
-    const note=[va&&!low.includes(va.toLowerCase())?va:'',own,...(/falen/i.test(own)?[]:sets.map((s,j)=>s.rir!=null?`${sets.length>1?j+1+' falen':'Falen'} bij ${Math.round(s.reps+s.rir+1)}`:'')),...(/partial/i.test(own)?[]:sets.map((s,j)=>s.part?`${sets.length>1?j+1+' ':''}+${s.part} partials`:''))].filter(Boolean).join('\n');
+    const note=[va&&!low.includes(va.toLowerCase())?va:'',own,...(/falen/i.test(own)?[]:sets.map((s,j)=>s.rir!=null?`${sets.length>1?j+1+' falen':'Falen'} bij ${Math.round(s.reps+s.rir+1)}`:'')),...sets.map((s,j)=>s.part?`${sets.length>1?j+1+' ':''}+${s.part} partials`:'')].filter(Boolean).join('\n');
     const q=v=>String(v).replace(/"/g,'""');
     sets.forEach((s,j)=>out.push([`${t.getFullYear()}${p2(t.getMonth()+1)}${p2(t.getDate())}${p2(t.getHours())}${p2(t.getMinutes())}`,`"${k}","${q(nameOf(e))}","${s.reps}","${s.kg||0}"${j?'':`,"${q(note)}"`}`]));
   });
