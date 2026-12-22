@@ -168,12 +168,15 @@ const f=(n,d=2)=>n==null?'':(+(+n).toFixed(d)).toString().replace('.',',');
 const pct=x=>(x>0?'+':x<0?'−':'')+f(Math.abs(x*100),1)+'%';
 const ymd=d=>d.getFullYear()+'-'+String(d.getMonth()+1).padStart(2,'0')+'-'+String(d.getDate()).padStart(2,'0');
 const day=(iso,o={weekday:'short',day:'numeric',month:'short'})=>new Date(iso).toLocaleDateString('nl-NL',o);
-/* Zelfde indeling en namen als het health dashboard. Per oefening: muscle = hoofdspier, sec = tot twee spieren die meewerken. */
+/* Zelfde indeling en namen als het health dashboard. Per oefening: muscle = hoofdspier, sec = tot twee spieren die meewerken.
+   Wat de bovenborst traint, traint ook altijd de midden/onderborst mee. Die komt er vanzelf bij, naast de twee gekozen spieren. */
 const GR={Benen:['Quadriceps','Hamstrings','Kuiten','Adductoren','Bilspieren'],Borst:['Bovenborst','Midden/onderborst'],Rug:['Lats','Midden/bovenrug','Onderrug'],Schouders:['Voorste delta','Zijdelta','Achterste delta'],Armen:['Biceps','Triceps','Onderarmen'],Core:['Buikspieren']};
-const secOf=x=>(x.sec||[]).filter(m=>m&&m!==x.muscle).slice(0,2);
+const UP='Bovenborst',MID='Midden/onderborst';
+const secPick=x=>(x.sec||[]).filter(m=>m&&m!==x.muscle&&!(x.muscle===UP&&m===MID)).slice(0,2);
+const secOf=x=>x.muscle===UP?[...secPick(x),MID]:secPick(x);
 const musText=x=>[x.muscle,...secOf(x)].filter(Boolean).join(', ');
 const musSel=(attr,v,none)=>`<select ${attr}><option value="">${none}</option>${v&&!Object.values(GR).flat().includes(v)?`<option selected>${esc(v)}</option>`:''}${Object.entries(GR).map(([g,l])=>`<optgroup label="${g}">${l.map(m=>`<option ${m===v?'selected':''}>${m}</option>`).join('')}</optgroup>`).join('')}</select>`;
-const musForm=(x,attr)=>`<label>Hoofdspier${musSel(attr(0),x.muscle,'Kies hoofdspier')}</label><div class="two"><label>Werkt ook mee${musSel(attr(1),secOf(x)[0],'Geen')}</label><label>Werkt ook mee${musSel(attr(2),secOf(x)[1],'Geen')}</label></div>`;
+const musForm=(x,attr)=>`<label>Hoofdspier${musSel(attr(0),x.muscle,'Kies hoofdspier')}</label><div class="two"><label>Werkt ook mee${musSel(attr(1),secPick(x)[0],'Geen')}</label><label>Werkt ook mee${musSel(attr(2),secPick(x)[1],'Geen')}</label></div>${x.muscle===UP?`<p class="soft sm">${MID} telt bij ${UP.toLowerCase()} altijd mee.</p>`:''}`;
 /* Voorbeeldnamen voor de zoeklijst: naam|hoofdspier|werkt mee. Ze worden pas bewaard als je er een kiest. */
 const LIB="Back Extension|Onderrug|Bilspieren,Hamstrings~Bench Press|Midden/onderborst|Voorste delta,Triceps~Bent-over Row|Midden/bovenrug|Lats,Onderrug~Biceps Curl|Biceps|Onderarmen~Cable Curls|Biceps|Onderarmen~Cable Flyes|Midden/onderborst|Voorste delta~Chest Fly|Midden/onderborst|Voorste delta~Chest Supported Rows|Midden/bovenrug|Lats,Biceps~Close Grip Push-Ups|Triceps|Midden/onderborst,Voorste delta~Crunches|Buikspieren|~Deadlift|Bilspieren|Hamstrings,Onderrug~Decline Chest Press|Midden/onderborst|Triceps,Voorste delta~Dips|Triceps|Midden/onderborst,Voorste delta~Face Pull|Achterste delta|Midden/bovenrug~Flat Chest Press|Midden/onderborst|Voorste delta,Triceps~Front Raises|Voorste delta|~Front Squats|Quadriceps|Bilspieren,Adductoren~Glute Kickback|Bilspieren|~Hack Squat|Quadriceps|Bilspieren,Adductoren~Hammer Curls|Biceps|Onderarmen~Hanging Leg Raise|Buikspieren|~Hip Abductor|Bilspieren|~Hip Adductor|Adductoren|~Hip Thrusts|Bilspieren|Hamstrings~Incline Bench Press|Bovenborst|Voorste delta,Triceps~Incline Chest Press|Bovenborst|Voorste delta,Triceps~Incline Flyes|Bovenborst|Voorste delta~Jm Press|Triceps|Voorste delta~Kelso Shrug|Midden/bovenrug|Achterste delta~Lat Pull-Downs|Lats|Biceps~Lat Pullovers|Lats|Triceps~Lat Row|Lats|Biceps~Lateral Raise|Zijdelta|~Leg Curl|Hamstrings|~Leg Extension|Quadriceps|~Leg Press|Quadriceps|Bilspieren,Adductoren~Lunge|Quadriceps|Bilspieren,Adductoren~Machine Dips|Triceps|Midden/onderborst,Voorste delta~Machine Pulldown|Lats|Biceps~One Arm Pulldown|Lats|Biceps~Overhead Triceps Extensions|Triceps|~Pec Deck|Midden/onderborst|Voorste delta~Preacher Curls|Biceps|~Pull-Ups|Lats|Biceps,Midden/bovenrug~Push-up|Midden/onderborst|Voorste delta,Triceps~Rear Delt Flyes|Achterste delta|Midden/bovenrug~Reverse Curl|Onderarmen|Biceps~Romanian Deadlifts|Hamstrings|Bilspieren,Onderrug~Seated Cable Rows|Midden/bovenrug|Lats,Biceps~Seated Calf Raise|Kuiten|~Shoulder Press|Voorste delta|Zijdelta,Triceps~Shoulder Shrug|Midden/bovenrug|~Single Arm Tricep Pushdown|Triceps|~Skull Crushers|Triceps|~Split Squats|Quadriceps|Bilspieren,Adductoren~Squat|Quadriceps|Bilspieren,Adductoren~Standing Calf Raise|Kuiten|~Triceps Extension|Triceps|~Triceps Kickbacks|Triceps|~Triceps Pushdowns|Triceps|~Wrist Curl|Onderarmen|".split('~').map(l=>{const[name,muscle,b]=l.split('|');return{name,muscle,sec:b?b.split(','):[]}});
 const DEF={lo:8,hi:12,step:2.5,pct:5,goal:4,goalHi:8,pw:50,rest:120,auto:1,snd:1};
@@ -254,6 +257,8 @@ function remoteState(snap){
     if(a&&(dead.has(a.id)||getW(a.id)))a=null;
     if(!eq(a,S.active)&&!(a&&S.active&&a.id===S.active.id&&(S.active.rev||0)>=(a.rev||0))){S.active=a;ch=true}
   }
+  /* Eenmalig: een eerder ingesteld percentage voor partials gaat naar 50. Wie het daarna wijzigt, houdt de eigen keuze (pwv). */
+  if(S.cfg.pw!=null&&!S.cfg.pwv){S.cfg.pw=50;S.cfg.pwv=1;ch=true;queue('state/settings',copy(S.cfg))}
   if(ch){keep();soft()}
 }
 /* Niet hertekenen terwijl je typt. */
@@ -804,7 +809,7 @@ q:v=>{q=v;$('#picks').innerHTML=pickList()},
 xname:v=>{const x=S.ex[V.id];if(v.trim()){x.name=v.trim();put('ex',x)}},
 xnum:(v,d)=>{const x=S.ex[V.id],n=num(v);if(!n)delete x[d.k];else x[d.k]=n;put('ex',x)},
 vname:(v,d)=>{const x=S.ex[V.id];if(v.trim()){x.vars[d.n].name=v.trim();put('ex',x)}},
-cnum:(v,d)=>{const n=num(v);if(n==null||(d.k!=='pw'&&!n))delete S.cfg[d.k];else S.cfg[d.k]=d.k==='pct'?Math.min(10,n):d.k==='pw'?Math.min(100,n):n;queue('state/settings',copy(S.cfg))}
+cnum:(v,d)=>{const n=num(v);if(n==null||(d.k!=='pw'&&!n))delete S.cfg[d.k];else S.cfg[d.k]=d.k==='pct'?Math.min(10,n):d.k==='pw'?Math.min(100,n):n;if(d.k==='pw')S.cfg.pwv=1;queue('state/settings',copy(S.cfg))}
 };
 document.addEventListener('input',e=>{const d=e.target.dataset;if(d.i)I[d.i](e.target.value,d)});
 document.addEventListener('focusin',e=>{if(e.target.matches('.sets input'))setTimeout(()=>e.target.select?.(),0)});
