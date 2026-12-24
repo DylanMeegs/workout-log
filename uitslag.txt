@@ -1,0 +1,4 @@
+Android 11
+FAIL test afgemaakt Error: geen verbinding met de pagina
+    at attach (file:///home/runner/work/workout-log/workout-log/android/test/test.mjs:27:9)
+    at async file:///home/runner/work/workout-log/workout-log/android/test/test.mjs:47:13
