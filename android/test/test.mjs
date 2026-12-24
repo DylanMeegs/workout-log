@@ -39,6 +39,13 @@ const front = () => /topResumedActivity.*nl\.workoutlog\.app/.test(sh('dumpsys a
 const log = () => adb('logcat', '-d', '-v', 'epoch', '-s', 'Rusttimer:*', 'Testmuziek:*', 'AndroidRuntime:E');
 const rest = s => tap('#rest [data-a=tPick]').then(() => js(`document.querySelector('#wm').scrollTop=0;document.querySelector('#ws').scrollTop=${s}*44`)).then(() => wait(500)).then(() => tap('[data-a=wOk]'));
 const end = () => js("JSON.parse(localStorage['workoutlog.timer']||'{}').end||0");
+// Wacht tot iets klopt; sluit intussen vastgelopen onderdelen van de emulator zelf, zoals de launcher.
+const until = async f => { for (let i = 0; i < 20; i++) { if (await f()) return true; await wait(400); } return false; };
+const back = async () => {
+  await js('document.activeElement.blur()'); await wait(700);
+  const hung = sh('dumpsys window windows').match(/Application Not Responding: ([\w.]+)/)?.[1]; if (hung && hung !== APP) { sh(`am force-stop ${hung}`); await wait(1500); }
+  sh('input keyevent 4');
+};
 try {
   adb('logcat', '-c'); sh('settings put global hide_error_dialogs 1');
   say('Android ' + sh('getprop ro.build.version.release').trim());
@@ -61,7 +68,7 @@ try {
   const done = +(L.match(/(\d+\.\d+).*Rusttimer.*: klaar/)?.[1] || 0) * 1000;
   ok('op tijd klaar met scherm uit', done && Math.abs(done - target) < 700, `verschil ${Math.round(done - target)} ms`);
   ok('voorrang voor geluid gekregen', /voorrang voor geluid: ja/.test(L)); ok('muziek terug', /muziek terug/.test(L));
-  writeFileSync(`${OUT}/audio.txt`, during);
+  writeFileSync(`${OUT}/audio.txt`, during); writeFileSync(`${OUT}/log-rust.txt`, adb('logcat', '-d', '-t', '4000'));
   const stack = x => x.slice(x.indexOf('Audio Focus stack'), x.indexOf('Audio Focus stack') + 1500);
   const duck = x => /ducked players piids:\s*(uid:\s*\d+\s*piids:)?\s*\d+/i.test(x.replace(/piids:\s*\n\s*\n/g, 'piids: -\n'));
   ok('muziek stond zachter en speelde door', duck(during) && !duck(after) && !/Testmuziek.*focus -[12]/.test(L), `gedempt: ${duck(during)}, ervoor: ${duck(fade0)}, erna: ${duck(after)}`);
@@ -75,11 +82,11 @@ try {
   await tap('[data-a=tPlay]'); await wait(800); const e2 = await end();
   sh(`am startservice -n ${APP}/.TimerService -a plus`); await wait(1000); ok('+30 seconden in de melding', Math.abs(await end() - e2 - 30000) < 5);
   sh(`am startservice -n ${APP}/.TimerService -a cancel`); await wait(1000); ok('stoppen in de melding', await end() === 0 && !note());
-  sh('input keyevent 4'); await wait(1000); ok('terug: eerst naar home', front() && await js("!!document.querySelector('.go [data-a=resume]')"));
-  sh('input keyevent 4'); await wait(1500); ok('nog eens terug: app weg', !front());
+  await back(); ok('terug: eerst naar home', await until(() => js("!!document.querySelector('.go [data-a=resume]')")) && front());
+  await back(); ok('nog eens terug: app weg', await until(() => !front()));
   sh(`am start -W -a android.intent.action.VIEW -d 'workoutlog://koppel?u=https%3A%2F%2Fevil.example%2Fexec'`); await wait(1500); ok('vreemde link geweigerd', !await js("document.querySelector('#dlg').open"));
   sh(`am start -W -a android.intent.action.VIEW -d 'workoutlog://koppel?u=https%3A%2F%2Fscript.google.com%2Fmacros%2Fs%2FAKtest_1-x%2Fexec'`); await wait(1500);
-  ok('koppeling vraagt bevestiging', /hierheen halen/.test(await js("document.querySelector('#sheet').innerText"))); shot('5-koppel'); sh('input keyevent 4'); await wait(700); ok('terug sluit het paneel', front() && !await js("document.querySelector('#dlg').open"));
+  ok('koppeling vraagt bevestiging', /hierheen halen/.test(await js("document.querySelector('#sheet').innerText"))); shot('5-koppel'); await back(); ok('terug sluit het paneel', await until(async () => !await js("document.querySelector('#dlg').open")) && front());
   await tap('[data-a=settings]'); await js("document.querySelector('[data-k=duck]').scrollIntoView({block:'center'})"); await wait(400); shot('6-instellingen'); ok('keuze voor zachtere muziek', await js("document.querySelector('[data-k=duck]').checked"));
   await wait(1500); adb('reverse', '--remove-all'); sh(`am force-stop ${APP}`); await wait(1000); launch(); await attach(); await wait(1500);
   ok('opent zonder verbinding, training bewaard', await js("!!document.querySelector('[data-a=resume]')")); shot('7-offline');

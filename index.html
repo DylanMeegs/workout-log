@@ -22,6 +22,8 @@
 --btn:light-dark(#141414,#f4f4f2);--btnink:light-dark(#fff,#141414);
 --head:"Barlow Condensed","Arial Narrow",sans-serif}
 :root[data-theme=light]{color-scheme:light}:root[data-theme=dark]{color-scheme:dark}
+/* Oudere Android System WebView kent light-dark() niet. */
+@supports not (color:light-dark(#000,#fff)){:root{--bg:#fff;--ink:#141414;--soft:#5a5a58;--fill:#efefed;--line:#d6d6d3;--blue:#1557c0;--half:#8fb3ea;--red:#c8201f;--mid:#8b8b87;--btn:#141414;--btnink:#fff;}:root[data-theme=dark]{--bg:#121212;--ink:#f4f4f2;--soft:#b0b0ac;--fill:#232323;--line:#3a3a3a;--blue:#5b98f5;--half:#33568c;--red:#f0625c;--mid:#85857f;--btn:#f4f4f2;--btnink:#141414;}@media(prefers-color-scheme:dark){:root:not([data-theme=light]){--bg:#121212;--ink:#f4f4f2;--soft:#b0b0ac;--fill:#232323;--line:#3a3a3a;--blue:#5b98f5;--half:#33568c;--red:#f0625c;--mid:#85857f;--btn:#f4f4f2;--btnink:#141414;}}}
 *{box-sizing:border-box;min-width:0}
 html{scroll-padding-top:72px}
 body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.5 Barlow,system-ui,sans-serif;overflow-x:clip;-webkit-tap-highlight-color:transparent}
@@ -919,7 +921,9 @@ function nextSet(){
   return`${nameOf(e)}, ${s.warm?'opwarmset':'set '+e.sets.slice(0,j+1).filter(x=>!x.warm).length}${reps?': '+(kg?f(kg)+' kg × ':'')+reps:''}`;
 }
 /* De Android-app telt zelf af in de melding. Hij krijgt alleen door wanneer de rust voorbij is, of dat de timer stopt. */
-const native=()=>{if(!N)return;clearTimeout(nT);nT=setTimeout(()=>{if(T.end>Date.now())N.start(T.end,!!cfg().snd,!!cfg().duck,nextSet());else if(T.left!==0)N.stop()},60)};
+/* Opent de pagina net als de rust voorbij is, dan mag dat de piep en de melding niet afbreken. */
+let touched=false;addEventListener('click',()=>{touched=true},true);
+const native=()=>{if(!N)return;clearTimeout(nT);nT=setTimeout(()=>{if(T.end>Date.now())N.start(T.end,!!cfg().snd,!!cfg().duck,nextSet());else if(T.left!==0&&(touched||N.end()))N.stop()},60)};
 const saveT=()=>{try{localStorage.setItem(TK,JSON.stringify(T))}catch{}native()};
 /* Gestopt of verlengd via de melding, of de app was helemaal afgesloten: neem over wat Android zegt. */
 const heard=()=>{if(!N)return;const e=N.end();if(e&&e>Date.now()&&Math.abs(e-T.end)>500){T={end:e,left:null};try{localStorage.setItem(TK,JSON.stringify(T))}catch{}run()}
