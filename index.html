@@ -837,11 +837,21 @@ const saveT=()=>{try{localStorage.setItem(TK,JSON.stringify(T))}catch{}};
 /* De piep staat vooraf klaar in de audioklok, zodat hij ook op tijd is als de pagina even op de achtergrond staat. */
 const wakeAudio=()=>{try{ac??=new AudioContext();if(ac.state!=='running')ac.resume()}catch{}};
 const hush=()=>{beeps.forEach(o=>{try{o.stop()}catch{}});beeps=[]};
+let beepAt=0;
+function beep(at){
+  beepAt=at;
+  for(const[d,h]of[[0,880],[.28,880],[.56,1175]]){const o=ac.createOscillator(),g=ac.createGain();o.frequency.value=h;g.gain.setValueAtTime(0,at+d);g.gain.linearRampToValueAtTime(.5,at+d+.01);g.gain.setValueAtTime(.5,at+d+.16);g.gain.linearRampToValueAtTime(0,at+d+.2);o.connect(g).connect(ac.destination);o.start(at+d);o.stop(at+d+.22);beeps.push(o)}
+}
 function plan(){
   hush();if(!T.end||!cfg().snd)return;
-  wakeAudio();if(!ac)return;
-  const at=ac.currentTime+leftMs()/1000;
-  for(const[d,h]of[[0,880],[.28,880],[.56,1175]]){const o=ac.createOscillator(),g=ac.createGain();o.frequency.value=h;g.gain.setValueAtTime(0,at+d);g.gain.linearRampToValueAtTime(.5,at+d+.01);g.gain.setValueAtTime(.5,at+d+.16);g.gain.linearRampToValueAtTime(0,at+d+.2);o.connect(g).connect(ac.destination);o.start(at+d);o.stop(at+d+.22);beeps.push(o)}
+  wakeAudio();if(ac)beep(ac.currentTime+leftMs()/1000);
+}
+/* De audioklok staat stil als Android het geluid pauzeert. Een piep die daardoor te laat zou komen, gaat eruit;
+   anders klinkt hij later op een willekeurig moment. */
+function settle(late){
+  if(!ac||!beeps.length)return;
+  if(ac.state!=='running'||Math.abs(ac.currentTime-beepAt)>.7){hush();if(late<3000&&ac.state==='running')beep(ac.currentTime+.02)}
+  setTimeout(()=>{if(!T.end)hush()},1500);
 }
 /* Scherm aan houden zolang de timer loopt. */
 async function awake(){
@@ -856,7 +866,7 @@ function run(){
 }
 function tick(){
   if(T.end&&Date.now()>=T.end){
-    const late=Date.now()-T.end;T={end:0,left:0};saveT();clearInterval(tickT);awake();
+    const late=Date.now()-T.end;T={end:0,left:0};saveT();clearInterval(tickT);awake();settle(late);
     if(late<3000)navigator.vibrate?.([300,120,300,120,500]);
   }
   const ms=leftMs(),el=$('#rest'),txt=mmss(Math.ceil(ms/1000)),b=el.querySelector('.time');
@@ -874,7 +884,10 @@ function bump(d){
   else{T.left=over||T.left==null||T.left===was*1000?null:Math.max(1000,T.left+c);saveT()}
   tick();
 }
-const rested=()=>{if(V.v==='workout'&&cfg().auto)tStart(full())};
+/* Elke set start de timer hooguit één keer. Reps wissen en opnieuw invullen zet hem dus niet weer aan. */
+const rested=s=>{if(V.v==='workout'&&cfg().auto&&!s.rested){s.rested=1;tStart(full())}};
+/* Staat de app twee keer open, dan volgen beide dezelfde timer. Alleen de zichtbare piept. */
+addEventListener('storage',e=>{if(e.key!==TK||!e.newValue)return;try{T=JSON.parse(e.newValue)}catch{return}hush();run();if(T.end&&!document.hidden)plan()});
 let hold=0;
 const letGo=()=>{clearTimeout(hold);hold=0};
 $('#rest').addEventListener('pointerdown',e=>{const b=e.target.closest('[data-t]');if(!b||e.button)return;letGo();const d=+b.dataset.t;let n=0;bump(d);const rep=()=>{n++;bump(d);hold=setTimeout(rep,n>15?35:90)};hold=setTimeout(rep,450)});
@@ -940,7 +953,7 @@ const A={
 tab:d=>go(d.id),back,backHome:()=>go('home'),backRoutines:()=>{const r=S.ro[V.id];if(r&&!r.items.length&&r.name==='Nieuwe routine')del('ro',r.id);go('routines')},
 settings:()=>go('settings'),more:()=>{shown+=40;render()},shut,yes:()=>{const y=yes;yes=null;shut();y?.()},
 resume:()=>go('workout'),
-tReset:()=>T.end?tStart(full()):tStop(null),tPlay:()=>{wakeAudio();T.end?tStop(leftMs()):tStart()},tPick:()=>pickRest(),
+tReset:()=>tStop(null),tPlay:()=>{wakeAudio();T.end?tStop(leftMs()):tStart()},tPick:()=>pickRest(),
 wTo:(d,b)=>b.parentElement.scrollTo({top:d.n*44,behavior:'smooth'}),
 wOk:()=>{const v=k=>Math.round($(k).scrollTop/44);setRest(v('#wm')*60+v('#ws'));shut();if(T.end)tStart(full());else tStop(null);if(V.v==='settings')render()},
 start:d=>{const r=S.ro[d.id];begin(r.name,r.id,r.items)},
@@ -966,7 +979,7 @@ create:()=>{newName=q.trim();sheet(`<h3>${esc(newName)}</h3>${musForm({},i=>`id=
 createOk:()=>{const[m,...b]=[0,1,2].map(i=>$('#nm'+i).value);if(!m)return $('#nm0').focus();chosen(makeEx(newName,m,[...new Set(b)].filter(k=>k&&k!==m)).id)},
 open:d=>{open=open===+d.n?-1:+d.n;render();if(open>=0){const el=document.querySelectorAll('.ex')[open],y=el.getBoundingClientRect().top;if(y<60||y>innerHeight*.5)el.scrollIntoView({block:'start'})}},
 addSet:()=>{cur().entries[open].sets.push(blank(1)[0]);changed();render()},
-done:d=>{const w=cur(),e=w.entries[open],s=e.sets[d.n],g=ghosts(e,w).g[d.n];if(s.done)s.done=false;else{if(s.reps==null)s.part??=g?.part??null;s.kg??=g?.kg??null;s.reps??=g?.reps??null;if(!s.reps)return $(`#s${d.n}reps`).focus();s.done=true;if(V.v==='workout')e.t??=new Date().toISOString();rested()}changed();render()},
+done:d=>{const w=cur(),e=w.entries[open],s=e.sets[d.n],g=ghosts(e,w).g[d.n];if(s.done)s.done=false;else{if(s.reps==null)s.part??=g?.part??null;s.kg??=g?.kg??null;s.reps??=g?.reps??null;if(!s.reps)return $(`#s${d.n}reps`).focus();s.done=true;if(V.v==='workout')e.t??=new Date().toISOString();rested(s)}changed();render()},
 setmenu:d=>{const s=cur().entries[open].sets[d.n];sheet(`<h3>Set ${+d.n+1}</h3><button class="wide" data-a="warm" data-n="${d.n}">${s.warm?'Maak hier een gewone set van':'Maak hier een opwarmset van'}</button><button class="wide warn" data-a="sdel" data-n="${d.n}">Set verwijderen</button><button class="wide" data-a="shut">Annuleren</button>`)},
 warm:d=>{const s=cur().entries[open].sets[d.n];s.warm=!s.warm;changed();shut();render()},
 sdel:d=>{cur().entries[open].sets.splice(d.n,1);changed();shut();render()},
@@ -1004,7 +1017,7 @@ wname:v=>{edit.name=v.trim()||'Training'},
 wdate:v=>{if(!v)return;const[y,m,d]=v.split('-').map(Number),o=new Date(edit.start),n=new Date(o);n.setFullYear(y,m-1,d);if(edit.end)edit.end=new Date(new Date(edit.end).getTime()+n-o).toISOString();edit.entries.forEach(e=>{if(e.t)e.t=new Date(+new Date(e.t)+(n-o)).toISOString()});edit.start=n.toISOString()},
 wnote:v=>{cur().note=v;changed()},enote:v=>{cur().entries[open].note=v;changed()},
 set:(v,d)=>{const s=cur().entries[open].sets[d.n],n=num(v);s[d.k]=n!=null&&d.k!=='kg'?Math.round(n):n;
-  if(d.k==='reps'){delete s.rir;const was=s.done;s.done=n>0;if(s.done&&!was)rested();const e=cur().entries[open];if(s.done&&V.v==='workout')e.t??=new Date().toISOString();if(s.done&&s.kg==null){const g=ghosts(cur().entries[open],cur()).g[d.n];if(g){s.kg=g.kg;$(`#s${d.n}kg`).value=f(g.kg)}}}
+  if(d.k==='reps'){delete s.rir;const was=s.done;s.done=n>0;if(s.done&&!was)rested(s);const e=cur().entries[open];if(s.done&&V.v==='workout')e.t??=new Date().toISOString();if(s.done&&s.kg==null){const g=ghosts(cur().entries[open],cur()).g[d.n];if(g){s.kg=g.kg;$(`#s${d.n}kg`).value=f(g.kg)}}}
   changed();patch()},
 q:v=>{q=v;$('#picks').innerHTML=pickList()},
 xname:v=>{const x=S.ex[V.id];if(v.trim()){x.name=v.trim();put('ex',x)}},
