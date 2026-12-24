@@ -35,6 +35,7 @@ button.pri{background:var(--btn);color:var(--btnink)}
 button.bare{background:none;padding:8px}
 button.warn{color:var(--red)}
 button.wide{width:100%}
+a.btn{display:block;min-height:44px;margin-top:6px;border-radius:8px;background:var(--fill);color:var(--ink);padding:10px 14px;font-weight:600;text-align:center;text-decoration:none}a.btn.pri{background:var(--btn);color:var(--btnink)}
 button:disabled{opacity:.35}
 :focus-visible{outline:3px solid var(--blue);outline-offset:2px}
 input,select,textarea{width:100%;min-height:44px;border:1px solid var(--line);border-radius:8px;background:var(--bg);padding:8px 10px;font-size:16px}
@@ -160,6 +161,8 @@ const store={
   doc:p=>({set:async v=>{await tx('readwrite',o=>o.put(v,p));tell(p.split('/')[0])},delete:async()=>{await tx('readwrite',o=>o.delete(p));tell(p.split('/')[0])}}),
   collection:c=>({get:async()=>({docs:await listDocs(c)}),onSnapshot:(f,bad)=>{subs[c]=f;tell(c).catch(bad)}})
 };
+/* In de Android-app (map android) staat hier de brug naar de melding en het geluid. In een browser is dit null. */
+const N=window.Android?.start?window.Android:null,ANDROID=!N&&/Android/.test(navigator.userAgent);
 /* ---------- Basis ---------- */
 const $=s=>document.querySelector(s);
 const esc=v=>String(v??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
@@ -181,7 +184,7 @@ const musSel=(attr,v,none)=>`<select ${attr}><option value="">${none}</option>${
 const musForm=(x,attr)=>`<label>Hoofdspier${musSel(attr(0),x.muscle,'Kies hoofdspier')}</label><div class="two"><label>Werkt ook mee${musSel(attr(1),secPick(x)[0],'Geen')}</label><label>Werkt ook mee${musSel(attr(2),secPick(x)[1],'Geen')}</label></div>${x.muscle===UP?`<p class="soft sm">${MID} telt bij ${UP.toLowerCase()} altijd mee.</p>`:''}`;
 /* Voorbeeldnamen voor de zoeklijst: naam|hoofdspier|werkt mee. Ze worden pas bewaard als je er een kiest. */
 const LIB="Back Extension|Onderrug|Bilspieren,Hamstrings~Bench Press|Midden/onderborst|Voorste delta,Triceps~Bent-over Row|Midden/bovenrug|Lats,Onderrug~Biceps Curl|Biceps|Onderarmen~Cable Curls|Biceps|Onderarmen~Cable Flyes|Midden/onderborst|Voorste delta~Chest Fly|Midden/onderborst|Voorste delta~Chest Supported Rows|Midden/bovenrug|Lats,Biceps~Close Grip Push-Ups|Triceps|Midden/onderborst,Voorste delta~Crunches|Buikspieren|~Deadlift|Bilspieren|Hamstrings,Onderrug~Decline Chest Press|Midden/onderborst|Triceps,Voorste delta~Dips|Triceps|Midden/onderborst,Voorste delta~Face Pull|Achterste delta|Midden/bovenrug~Flat Chest Press|Midden/onderborst|Voorste delta,Triceps~Front Raises|Voorste delta|~Front Squats|Quadriceps|Bilspieren,Adductoren~Glute Kickback|Bilspieren|~Hack Squat|Quadriceps|Bilspieren,Adductoren~Hammer Curls|Biceps|Onderarmen~Hanging Leg Raise|Buikspieren|~Hip Abductor|Bilspieren|~Hip Adductor|Adductoren|~Hip Thrusts|Bilspieren|Hamstrings~Incline Bench Press|Bovenborst|Voorste delta,Triceps~Incline Chest Press|Bovenborst|Voorste delta,Triceps~Incline Flyes|Bovenborst|Voorste delta~Jm Press|Triceps|Voorste delta~Kelso Shrug|Midden/bovenrug|Achterste delta~Lat Pull-Downs|Lats|Biceps~Lat Pullovers|Lats|Triceps~Lat Row|Lats|Biceps~Lateral Raise|Zijdelta|~Leg Curl|Hamstrings|~Leg Extension|Quadriceps|~Leg Press|Quadriceps|Bilspieren,Adductoren~Lunge|Quadriceps|Bilspieren,Adductoren~Machine Dips|Triceps|Midden/onderborst,Voorste delta~Machine Pulldown|Lats|Biceps~One Arm Pulldown|Lats|Biceps~Overhead Triceps Extensions|Triceps|~Pec Deck|Midden/onderborst|Voorste delta~Preacher Curls|Biceps|~Pull-Ups|Lats|Biceps,Midden/bovenrug~Push-up|Midden/onderborst|Voorste delta,Triceps~Rear Delt Flyes|Achterste delta|Midden/bovenrug~Reverse Curl|Onderarmen|Biceps~Romanian Deadlifts|Hamstrings|Bilspieren,Onderrug~Seated Cable Rows|Midden/bovenrug|Lats,Biceps~Seated Calf Raise|Kuiten|~Shoulder Press|Voorste delta|Zijdelta,Triceps~Shoulder Shrug|Midden/bovenrug|~Single Arm Tricep Pushdown|Triceps|~Skull Crushers|Triceps|~Split Squats|Quadriceps|Bilspieren,Adductoren~Squat|Quadriceps|Bilspieren,Adductoren~Standing Calf Raise|Kuiten|~Triceps Extension|Triceps|~Triceps Kickbacks|Triceps|~Triceps Pushdowns|Triceps|~Wrist Curl|Onderarmen|".split('~').map(l=>{const[name,muscle,b]=l.split('|');return{name,muscle,sec:b?b.split(','):[]}});
-const DEF={lo:8,hi:12,step:2.5,pct:5,goal:4,goalHi:8,pw:50,rest:120,auto:1,snd:1};
+const DEF={lo:8,hi:12,step:2.5,pct:5,goal:4,goalHi:8,pw:50,rest:120,auto:1,snd:1,duck:1};
 
 /* ---------- Opslag: eerst op dit toestel, daarna naar de database ---------- */
 const KEY='workoutlog.v1';
@@ -289,7 +292,7 @@ const saveLink=o=>{LINK=o;localStorage.setItem(LK,JSON.stringify(o))};
 let sending=false,dashErr='',sent=false,sendT=0,remoteCopy=null;
 const saveDash=o=>{S.dash=o;queue('state/dash',copy(o))};
 let edits=0;
-const later=ms=>{clearTimeout(sendT);if(LINK.url)sendT=setTimeout(()=>{if(navigator.onLine)toDash()},ms)};
+const later=ms=>{clearTimeout(sendT);if(LINK.url&&!moved)sendT=setTimeout(()=>{if(navigator.onLine)toDash()},ms)};
 const dirty=()=>{edits++;sent=false;if(!S.dash.dirty)saveDash({...S.dash,dirty:true});later(20000)};
 const p2=n=>String(n).padStart(2,'0');
 function rowsOf(w){
@@ -363,6 +366,32 @@ async function restore(docs){
   localStorage.removeItem(KEY);localStorage.removeItem(KEY+'.ar');stopKeep=true;location.reload();
 }
 const countOf=d=>Object.entries(d).reduce((t,[p,x])=>t+(p.startsWith('archive/')?x.workouts?.length||0:p.startsWith('workouts/')&&!x.gone&&!Object.keys(d).some(k=>k.startsWith('archive/')&&d[k].workouts?.some(w=>w.id===x.id))?1:0),0);
+/* ---------- Overzetten naar de Android-app ----------
+   De app heeft eigen opslag. De web-app maakt een laatste back-up en geeft de Drive-koppeling door; de app haalt alles daar op. */
+const APK='app/workout-log.apk',MK='workoutlog.moved';
+let moved=false;try{moved=!!localStorage.getItem(MK)}catch{}
+const setMoved=v=>{moved=v;try{v?localStorage.setItem(MK,'1'):localStorage.removeItem(MK)}catch{}};
+const moveBox=()=>!ANDROID?'':moved?'<div class="dash"><span>Je gebruikt nu de Android-app. Log hier niet meer: deze versie maakt geen back-ups.</span><button data-a="mBack">Toch hier</button></div>':'<div class="dash"><span>Er is een Android-app, met de rusttimer in je meldingen.</span><button data-a="move">Overstappen</button></div>';
+function moveSheet(){
+  if(S.active?.entries.length)return sheet('<h3>Rond eerst je training af</h3><p>Een lopende training gaat niet mee. Rond hem af en stap daarna over.</p><button class="wide" data-a="shut">Sluiten</button>');
+  sheet(`<h3>Overstappen naar de Android-app</h3><ol class="steps"><li>Download en installeer de app.<br><a class="btn" href="${APK}" download>App downloaden</a></li><li>Zet je gegevens klaar en open de app.<br><button data-a="moveGo" style="margin-top:6px">Gegevens overzetten</button></li></ol><p class="soft sm" id="mmsg"></p><button class="wide" data-a="shut">Sluiten</button>`);
+}
+async function moveGo(){
+  const say=t=>{const e=$('#mmsg');if(e)e.textContent=t};
+  if(!LINK.url)return say('Deze web-app is niet gekoppeld aan Google Drive. Koppel hem eerst bij Instellingen.');
+  say('Laatste back-up maken…');
+  for(let i=0;i<60&&sending;i++)await new Promise(r=>setTimeout(r,500));
+  await toDash();
+  if(dashErr||!sent)return say(dashErr||'De back-up lukte niet. Probeer het opnieuw.');
+  sheet(`<h3>Back-up staat klaar</h3><p>Open nu de Android-app. Die haalt je trainingen uit Google Drive.</p><a class="btn pri" data-a="moveDone" href="intent://koppel?u=${encodeURIComponent(LINK.url)}#Intent;scheme=workoutlog;package=nl.workoutlog.app;end">Android-app openen</a><button class="wide" data-a="shut">Annuleren</button>`);
+}
+/* In de Android-app: doorgegeven koppeling, altijd eerst bevestigen. */
+function linkIn(){
+  const u=N?.link();if(!u)return;
+  if(LINK.url)return sheet('<h3>De app is al gekoppeld</h3><p>Er is niets veranderd.</p><button class="wide" data-a="shut">Sluiten</button>');
+  ask('Je gegevens hierheen halen?','Overzetten',()=>{go('settings');$('#lurl').value=u;$('#lurl').scrollIntoView({block:'center'});link()},'De app koppelt aan je Google Drive en haalt daar je trainingen op. Doe dit alleen als je net in de web-app op Overzetten hebt getikt.');
+}
+window.koppelBinnen=linkIn;
 async function link(){
   const url=$('#lurl').value.trim(),say=t=>{$('#lmsg').textContent=t};
   if(!/^https:\/\/script\.google\.com\/macros\/s\/[\w-]+\/exec$/.test(url))return say('Plak de hele link. Hij begint met https://script.google.com/macros/s/ en eindigt op /exec.');
@@ -701,7 +730,7 @@ home(){
   }
   h+='<div class="go">'+(S.active?.entries.length?`<button class="pri" data-a="resume">Verder met ${esc(S.active.name)}</button>`:next?`<button class="pri" data-a="start" data-id="${next.id}">Start ${esc(next.name)}</button><button data-a="tab" data-id="routines">Andere</button>`:w||ro.length?'<button class="pri" data-a="tab" data-id="routines">Training kiezen</button>':'<button data-a="startEmpty">Of start een lege training</button>')+'</div>';
   if(next&&w&&!S.active?.entries.length){const n=Math.round((nx.d-noon(new Date()))/DAY);h+=`<p class="soft sm" style="margin-top:8px">Volgende training: ${esc(next.name)}, ${n<1?'vandaag':n===1?'morgen':day(nx.d,{weekday:'long',day:'numeric',month:'long'})}.</p>`}
-  h+=instBox()+dashBox(false);
+  h+=instBox()+moveBox()+dashBox(false);
   if(isEmpty()&&!LINK.url)h+='<div class="dash"><span>Heb je al trainingen in Google Drive staan?</span><button data-a="settings">Koppelen</button></div>';
   if(w){
     const fo=focus();
@@ -764,7 +793,7 @@ exercise(){
 settings(){
   const c=cfg(),fld=(k,l)=>`<label>${l}<input id="c${k}" data-i="cnum" data-k="${k}" inputmode="decimal" value="${f(S.cfg[k])}" placeholder="${f(DEF[k])}"></label>`;
   return top('Instellingen','','backHome')+`<div class="two">${fld('lo','Reps vanaf')}${fld('hi','Reps tot')}${fld('step','Kleinste stap in kg')}${fld('pct','Gewicht omhoog met %')}${fld('pw','Partials tellen mee voor %')}${fld('goal','Directe sets per week, vanaf')}${fld('goalHi','Directe sets per week, tot')}</div>
-  <h2>Rusttimer</h2><button class="wide" data-a="tPick">Rusttijd: ${mmss(c.rest)}</button><label class="chk"><input type="checkbox" data-c="cbool" data-k="auto" ${c.auto?'checked':''}>Start vanzelf als een set klaar is</label><label class="chk"><input type="checkbox" data-c="cbool" data-k="snd" ${c.snd?'checked':''}>Geluid als de rust voorbij is</label>
+  <h2>Rusttimer</h2><button class="wide" data-a="tPick">Rusttijd: ${mmss(c.rest)}</button><label class="chk"><input type="checkbox" data-c="cbool" data-k="auto" ${c.auto?'checked':''}>Start vanzelf als een set klaar is</label><label class="chk"><input type="checkbox" data-c="cbool" data-k="snd" ${c.snd?'checked':''}>Geluid als de rust voorbij is</label>${N?`<label class="chk"><input type="checkbox" data-c="cbool" data-k="duck" ${c.duck?'checked':''}>Muziek even zachter als de rust voorbij is</label>${N.notifies()?'':'<div class="dash"><span>Meldingen staan uit, dus je ziet de timer niet aftellen.</span><button data-a="nSet">Aanzetten</button></div>'}`:''}
   <h2>Back-up en health dashboard</h2>${dashBox(true)}${LINK.url?`<p class="soft sm" style="margin-top:8px">Na elke training en wijziging gaat er een back-up naar de map Workout app in je Google Drive, en een export naar Workout log exports voor je health dashboard.</p><div class="tools" style="margin-top:12px"><button data-a="unlink">Ontkoppelen</button></div>`:`<p style="margin:12px 0">Koppel de app aan je eigen Google Drive. Dat doe je één keer.</p><ol class="steps"><li>Kopieer de code.<br><button data-a="copyCode" style="margin-top:6px">Code kopiëren</button></li><li>Open <a href="https://script.google.com/home/projects/create" target="_blank" rel="noopener" style="color:inherit">een nieuw Google-script</a>, vervang alles door de code en bewaar.</li><li>Kies Implementeren, Nieuwe implementatie, type Web-app. Uitvoeren als: ik. Toegang: iedereen. Geef toestemming.</li><li>Kopieer de link van de web-app en plak hem hier. Deel hem met niemand.</li></ol><label style="margin-top:12px">Link van de web-app<input id="lurl" inputmode="url" autocomplete="off" placeholder="https://script.google.com/macros/s/…/exec"></label><p id="lmsg" class="sm" role="status" style="margin:8px 0"></p><button class="pri wide" data-a="link">Koppelen</button>`}
   <div class="tools" style="margin-top:12px"><button data-a="saveFile">Back-up als bestand</button><button data-a="openFile">Bestand terugzetten</button></div>
   <h2>Zo werkt het advies</h2><div class="stack"><p>Eerst komen er reps bij, daarna gewicht. Haal je in elke set ${c.hi} volledige reps, dan gaat het gewicht ongeveer ${f(c.pct)}% omhoog, afgerond op stappen van ${f(c.step)} kg. Anders blijft het gewicht staan en probeer je een rep meer.</p><p>De Amerikaanse sportartsenvereniging ACSM adviseert 2 tot 10% erbij zodra je 1 tot 2 reps boven je doel komt. In een studie van 8 weken gaf meer reps doen ongeveer evenveel spiergroei als meer gewicht pakken.</p><p>De volgende training volgt je vaste trainingsdagen, die je per routine instelt. Heb je er deze week een gemist, dan haal je die eerst in. Je krijgt nooit twee keer achter elkaar dezelfde training, en de dag erna ook niet een die voor de helft of meer hetzelfde traint.</p><p>De trend per spier is de gemiddelde verandering van je beste set per oefening en uitvoering, over 12 weken. In je eigen log kostte elke eerdere set voor dezelfde spier ongeveer 1% kracht. Daar corrigeert de app voor. Een proefje vergelijkt je niveau tijdens de proef met dezelfde tijd ervoor. Vier weken is kort, dus alleen een groot verschil is duidelijk te zien.</p><p>Beter of minder is het gemiddelde verschil per set in geschatte 1RM: gewicht × (1 + reps / 30). Alleen volledige reps tellen daarin mee. Zijn gewicht en reps gelijk, dan zie je of je meer of minder partials deed. Alleen dezelfde uitvoering wordt vergeleken.</p>
@@ -795,6 +824,7 @@ function guard(){
   if(want&&!on)history.pushState({away:1},'');
   else if(!want&&on){leaving=true;history.back()}
 }
+window.appTerug=()=>{if(dlg.open){shut();return true}if(V.v==='home')return false;history.back();return true};
 addEventListener('popstate',()=>{
   if(leaving){leaving=false;return guard()}
   if(dlg.open){shut();return guard()}
@@ -833,7 +863,13 @@ const TK='workoutlog.timer',mmss=s=>Math.floor(s/60)+':'+p2(s%60);
 let T={end:0,left:null},tickT=0,ac=null,beeps=[],lock=null;
 try{Object.assign(T,JSON.parse(localStorage.getItem(TK)||'{}'))}catch{}
 const full=()=>cfg().rest*1000,leftMs=()=>T.end?Math.max(0,T.end-Date.now()):T.left??full();
-const saveT=()=>{try{localStorage.setItem(TK,JSON.stringify(T))}catch{}};
+let nT=0;
+/* De Android-app telt zelf af in de melding. Hij krijgt alleen door wanneer de rust voorbij is, of dat de timer stopt. */
+const native=()=>{if(!N)return;clearTimeout(nT);nT=setTimeout(()=>{if(T.end>Date.now())N.start(T.end,!!cfg().snd,!!cfg().duck);else if(T.left!==0)N.stop()},60)};
+const saveT=()=>{try{localStorage.setItem(TK,JSON.stringify(T))}catch{}native()};
+/* Gestopt via de melding, of de app was helemaal afgesloten: dan loopt er geen timer meer. */
+const heard=()=>{if(N&&T.end>Date.now()+500&&!N.end()){T={end:0,left:null};try{localStorage.setItem(TK,JSON.stringify(T))}catch{}run()}};
+window.timerGestopt=heard;window.timerOpnieuw=native;
 /* De piep staat vooraf klaar in de audioklok, zodat hij ook op tijd is als de pagina even op de achtergrond staat. */
 const wakeAudio=()=>{try{ac??=new AudioContext();if(ac.state!=='running')ac.resume()}catch{}};
 const hush=()=>{beeps.forEach(o=>{try{o.stop()}catch{}});beeps=[]};
@@ -843,7 +879,7 @@ function beep(at){
   for(const[d,h]of[[0,880],[.28,880],[.56,1175]]){const o=ac.createOscillator(),g=ac.createGain();o.frequency.value=h;g.gain.setValueAtTime(0,at+d);g.gain.linearRampToValueAtTime(.5,at+d+.01);g.gain.setValueAtTime(.5,at+d+.16);g.gain.linearRampToValueAtTime(0,at+d+.2);o.connect(g).connect(ac.destination);o.start(at+d);o.stop(at+d+.22);beeps.push(o)}
 }
 function plan(){
-  hush();if(!T.end||!cfg().snd)return;
+  hush();if(N||!T.end||!cfg().snd)return;
   wakeAudio();if(ac)beep(ac.currentTime+leftMs()/1000);
 }
 /* De audioklok staat stil als Android het geluid pauzeert. Een piep die daardoor te laat zou komen, gaat eruit;
@@ -855,6 +891,7 @@ function settle(late){
 }
 /* Scherm aan houden zolang de timer loopt. */
 async function awake(){
+  if(N)return;
   if(T.end&&V.v==='workout'&&!document.hidden){if(!lock)try{const l=await navigator.wakeLock?.request('screen');if(l){lock=l;l.addEventListener('release',()=>{if(lock===l)lock=null});if(!T.end)l.release()}}catch{}}
   else lock?.release();
 }
@@ -866,8 +903,8 @@ function run(){
 }
 function tick(){
   if(T.end&&Date.now()>=T.end){
-    const late=Date.now()-T.end;T={end:0,left:0};saveT();clearInterval(tickT);awake();settle(late);
-    if(late<3000)navigator.vibrate?.([300,120,300,120,500]);
+    const late=Date.now()-T.end;T={end:0,left:0};try{localStorage.setItem(TK,JSON.stringify(T))}catch{}clearInterval(tickT);awake();settle(late);
+    if(late<3000&&!N)navigator.vibrate?.([300,120,300,120,500]);
   }
   const ms=leftMs(),el=$('#rest'),txt=mmss(Math.ceil(ms/1000)),b=el.querySelector('.time');
   if(b.textContent!==txt)b.textContent=txt;
@@ -894,7 +931,7 @@ $('#rest').addEventListener('pointerdown',e=>{const b=e.target.closest('[data-t]
 for(const k of['pointerup','pointercancel','blur'])addEventListener(k,letGo);
 $('#rest').addEventListener('contextmenu',e=>e.preventDefault());
 $('#rest').addEventListener('click',e=>{const b=e.target.closest('[data-t]');if(b&&!e.detail)bump(+b.dataset.t)});
-document.addEventListener('visibilitychange',()=>{letGo();if(!document.hidden&&T.end){run();if(T.end)plan()}else awake()});
+document.addEventListener('visibilitychange',()=>{letGo();if(!document.hidden)heard();if(!document.hidden&&T.end){run();if(T.end)plan()}else awake()});
 function pickRest(){
   const col=(n,l)=>`<div tabindex="0" id="${l}" aria-label="${l==='wm'?'Minuten':'Seconden'}">${Array.from({length:n},(_,i)=>`<span data-a="wTo" data-n="${i}">${l==='wm'?i:p2(i)}</span>`).join('')}</div>`;
   sheet(`<h3>Rusttijd</h3><div class="wl soft sm"><span>Minuten</span><span>Seconden</span></div><div class="wheel">${col(16,'wm')}${col(60,'ws')}</div><button class="pri wide" data-a="wOk">Instellen</button>`);
@@ -1001,10 +1038,11 @@ saveEdit:()=>{const o=clean(edit);if(!o.entries.length)return A.wremove();put('w
 wremove:()=>ask('Training verwijderen?','Verwijderen',()=>{del('wo',edit.id);go('history')},'Dit kan niet ongedaan worden gemaakt.'),
 xoff:()=>{const x=S.ex[V.id];if(x.off)delete x.off;else x.off=true;put('ex',x);render()},toDash:()=>toDash(),link:()=>link(),
 useRemote:()=>{const d=remoteCopy;shut();restore(d)},useLocal:()=>{shut();render();toDash()},
+nSet:()=>N.openSettings(),move:()=>moveSheet(),moveGo:()=>moveGo(),moveDone:()=>{setMoved(true);setTimeout(()=>{shut();render()},400)},mBack:()=>{setMoved(false);render();if(S.dash.dirty)later(3000)},
 unlink:()=>ask('Ontkoppelen van Google Drive?','Ontkoppelen',()=>{saveLink({});sent=false;dashErr='';render()},'Je trainingen blijven op dit toestel en in Drive staan. Er komen geen nieuwe back-ups meer bij.'),
 copyCode:async()=>{const b=$('[data-a=copyCode]');try{await navigator.clipboard.writeText(await(await fetch('koppeling.gs')).text());b.textContent='Gekopieerd'}catch{b.textContent='Kopiëren lukte niet'}},
 install:async()=>{const p=inst;inst=null;await p?.prompt();render()},
-saveFile:async()=>{await flush();const a=document.createElement('a');a.href=URL.createObjectURL(new Blob([await backup(false)],{type:'application/json'}));a.download=`workout-back-up-${ymd(new Date())}.json`;a.click();setTimeout(()=>URL.revokeObjectURL(a.href),6e4)},
+saveFile:async()=>{await flush();if(N)return N.save(`workout-back-up-${ymd(new Date())}.json`,await backup(false));const a=document.createElement('a');a.href=URL.createObjectURL(new Blob([await backup(false)],{type:'application/json'}));a.download=`workout-back-up-${ymd(new Date())}.json`;a.click();setTimeout(()=>URL.revokeObjectURL(a.href),6e4)},
 openFile:()=>{const i=document.createElement('input');i.type='file';i.accept='.json,application/json';i.onchange=async()=>{try{const d=readCopy([await i.files[0].text()]),n=countOf(d);ask('Dit bestand terugzetten?','Terugzetten',()=>restore(d),`Er staan ${n} trainingen in. Alles op dit toestel wordt erdoor vervangen.`)}catch(e){sheet(`<h3>Terugzetten lukt niet</h3><p>${esc(e?.message&&!(e instanceof Error)?e.message:'Dit bestand is niet te lezen.')}</p><button class="wide" data-a="shut">Sluiten</button>`)}};i.click()},
 xremove:()=>ask('Oefening verwijderen?','Verwijderen',()=>{const id=V.id;Object.values(S.ro).forEach(r=>{if(r.items.some(i=>i.exId===id)){r.items=r.items.filter(i=>i.exId!==id);put('ro',r)}});del('ex',id);go('exercises')},'Hij verdwijnt ook uit je routines. Oude trainingen blijven bewaard.')
 };
@@ -1029,13 +1067,13 @@ document.addEventListener('input',e=>{const d=e.target.dataset;if(d.i)I[d.i](e.t
 document.addEventListener('focusin',e=>{if(e.target.matches('.sets input'))setTimeout(()=>e.target.select?.(),0)});
 document.addEventListener('change',e=>{const c=e.target.dataset.c,v=e.target.value;
   if(c==='evar'){cur().entries[open].varId=v||null;changed();render()}
-  if(c==='cbool'){S.cfg[e.target.dataset.k]=e.target.checked?1:0;queue('state/settings',copy(S.cfg));if(T.end)plan()}
+  if(c==='cbool'){S.cfg[e.target.dataset.k]=e.target.checked?1:0;queue('state/settings',copy(S.cfg));if(T.end){saveT();plan()}}
   if(c==='xva'){V.va=v;render()}
   if(c==='xmus'){const x=S.ex[V.id],[m,...b]=[0,1,2].map(i=>$('#xm'+i).value);if(m)x.muscle=m;x.sec=[...new Set(b)].filter(k=>k&&k!==x.muscle);put('ex',x);render()}});
 
 /* ---------- Start ---------- */
 const start=s=>{if(s?.V){V=s.V;edit=s.edit;open=s.open}if(!S.active&&s?.active)S.active=s.active;render();connect()};
-start({});
+start({});heard();setTimeout(linkIn,1200);
 if('serviceWorker'in navigator)navigator.serviceWorker.register('sw.js').catch(()=>{});
 }
 </script>

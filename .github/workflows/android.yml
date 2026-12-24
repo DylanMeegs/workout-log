@@ -1,0 +1,52 @@
+# Bouwt de Android-app en test hem op een emulator. De uitslag en het niet-ondertekende bestand komen op de branch android-uitslag.
+name: android
+on:
+  push:
+    branches: [claude/android]
+permissions:
+  contents: write
+jobs:
+  bouw:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      matrix:
+        api: [30, 34, 35]
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - name: Bouwen
+        run: |
+          yes | "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" "platforms;android-34" > /dev/null || true
+          mkdir -p uit test-apks
+          android/bouw.sh android uit/app-unsigned.apk
+          # Testversie: zelfde code, maar met de web-app uit deze branch en leesbaar voor de test.
+          cp -r android /tmp/t
+          sed -i 's#https://dylanmeegs.github.io/workout-log/#http://localhost:8000/#; s#web = new WebView(this);#web = new WebView(this); WebView.setWebContentsDebuggingEnabled(true);#' /tmp/t/src/nl/workoutlog/app/MainActivity.java
+          sed -i 's#usesCleartextTraffic="false"#usesCleartextTraffic="true"#' /tmp/t/AndroidManifest.xml
+          android/bouw.sh /tmp/t test-apks/app.apk
+          android/bouw.sh android/test/muziek test-apks/muziek.apk
+          keytool -genkeypair -keystore /tmp/test.jks -storepass testtest -alias t -keyalg RSA -dname CN=test -validity 30 2> /dev/null
+          S="$ANDROID_HOME/build-tools/$(ls "$ANDROID_HOME/build-tools" | sort -V | tail -1)/apksigner"
+          for f in test-apks/*.apk; do "$S" sign --ks /tmp/test.jks --ks-pass pass:testtest "$f"; done
+          echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
+          sudo udevadm control --reload-rules && sudo udevadm trigger --name-match=kvm
+      - name: Testen
+        uses: reactivecircus/android-emulator-runner@v2
+        with:
+          api-level: ${{ matrix.api }}
+          target: google_apis
+          arch: x86_64
+          profile: pixel_6
+          emulator-options: -no-window -gpu swiftshader_indirect -no-boot-anim -no-snapshot
+          script: bash android/test/emulator.sh uit/${{ matrix.api }}
+      - name: Uitslag bewaren
+        if: always()
+        run: |
+          mkdir -p uit/${{ matrix.api }}; mv uit/app-unsigned.apk uit/${{ matrix.api }}/ || true
+          cd uit/${{ matrix.api }} && git init -q && git checkout -q -b android-uitslag-${{ matrix.api }} && git add -A
+          git -c user.name=ci -c user.email=ci@users.noreply.github.com commit -qm "Uitslag Android ${{ matrix.api }}"
+          git push -qf "https://x-access-token:${{ github.token }}@github.com/${{ github.repository }}.git" android-uitslag-${{ matrix.api }}
