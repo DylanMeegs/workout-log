@@ -35,7 +35,7 @@ const tap = async s => { await js(`document.querySelector(${JSON.stringify(s)}).
 const fill = async (s, v) => { await js(`{const e=document.querySelector(${JSON.stringify(s)});e.focus();e.value=${JSON.stringify(v)};e.dispatchEvent(new Event('input',{bubbles:true}))}`); await wait(200); };
 const note = () => { const t = sh('dumpsys notification --noredact'); return t.split(/NotificationRecord\(/).slice(1).find(x => x.includes(`pkg=${APP}`)) || ''; };
 const launch = () => sh(`am start -W -n ${APP}/.MainActivity`);
-const front = () => /topResumedActivity.*nl\.workoutlog\.app/.test(sh('dumpsys activity activities'));
+const front = () => /mCurrentFocus=.*nl\.workoutlog\.app/.test(sh('dumpsys window'));
 const log = () => adb('logcat', '-d', '-v', 'epoch', '-s', 'Rusttimer:*', 'Testmuziek:*', 'AndroidRuntime:E');
 const rest = s => tap('#rest [data-a=tPick]').then(() => js(`document.querySelector('#wm').scrollTop=0;document.querySelector('#ws').scrollTop=${s}*44`)).then(() => wait(500)).then(() => tap('[data-a=wOk]'));
 const end = () => js("JSON.parse(localStorage['workoutlog.timer']||'{}').end||0");
