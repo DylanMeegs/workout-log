@@ -750,7 +750,7 @@ home(){
   h+='<div class="go">'+(S.active?.entries.length?`<button class="pri" data-a="resume">Verder met ${esc(S.active.name)}</button>`:next?`<button class="pri" data-a="start" data-id="${next.id}">Start ${esc(next.name)}</button><button data-a="tab" data-id="routines">Andere</button>`:w||ro.length?'<button class="pri" data-a="tab" data-id="routines">Training kiezen</button>':'<button data-a="startEmpty">Of start een lege training</button>')+'</div>';
   if(next&&w&&!S.active?.entries.length){const n=Math.round((nx.d-noon(new Date()))/DAY);h+=`<p class="soft sm" style="margin-top:8px">Volgende training: ${esc(next.name)}, ${n<1?'vandaag':n===1?'morgen':day(nx.d,{weekday:'long',day:'numeric',month:'long'})}.</p>`}
   if(w&&!(+noon(new Date(w.start))===+noon(new Date())))h+=readyBox();
-  h+=instBox()+moveBox()+dashBox(false);
+  h+=typoBox()+instBox()+moveBox()+dashBox(false);
   if(isEmpty()&&!LINK.url)h+='<div class="dash"><span>Heb je al trainingen in Google Drive staan?</span><button data-a="settings">Koppelen</button></div>';
   if(w){
     const fo=focus();
@@ -827,6 +827,22 @@ function records(w){
     const b=Math.max(...p.map(x=>Math.max(...x.sets.map(e1))));return b>0&&k>b*1.0001&&k<b*1.25;
   });
 }
+/* Vergeten of extra nul: een gewicht dat een factor 10 naast je andere sets of de vorige keer ligt. */
+function typo(){
+  const lim=new Date(Date.now()-28*DAY).toISOString();
+  for(const w of all()){if(w.start<lim)break;
+    for(const[i,e]of w.entries.entries())for(const[j,s]of e.sets.entries()){
+      if(!s.kg||s.sure||s.warm||!(s.reps>0))continue;
+      const o=work(e).filter(x=>x!==s&&x.kg).map(x=>x.kg),b=o.length?Math.max(...o):Math.max(0,...(past(e.exId,e.varId,w.start,w.id)[0]?.sets||[]).map(x=>x.kg||0));
+      const kg=[s.kg*10,s.kg/10].find(k=>b&&Math.abs(k/b-1)<.3);
+      /* Van twee sets kan ook de andere fout zijn: neem dan de set die het verst van de vorige keer ligt. */
+      if(kg&&o.length===1){const p=Math.max(0,...(past(e.exId,e.varId,w.start,w.id)[0]?.sets||[]).map(x=>x.kg||0));if(p&&Math.abs(Math.log(s.kg/p))<Math.abs(Math.log(b/p)))continue}
+      if(kg)return{w,i,j,e,s,kg};
+    }}
+  return null;
+}
+const typoBox=()=>{const t=typo();return t?`<div class="dash"><span>${esc(nameOf(t.e))}, ${day(t.w.start,{day:'numeric',month:'long'})}: ${line(t.s)}. Bedoelde je ${f(t.kg)} kg?</span><button data-a="tyYes">Ja</button><button data-a="tyNo">Nee</button></div>`:''};
+const fixTypo=yes=>{const t=typo();if(t){const w=copy(t.w),s=w.entries[t.i].sets[t.j];if(yes)s.kg=t.kg;else s.sure=1;put('wo',w)}render()};
 const wrow=w=>`<li><button class="item" data-a="detail" data-id="${w.id}"><span><b>${esc(w.name)}</b><span class="soft sm">${day(w.start)}, ${w.entries.reduce((t,e)=>t+work(e).length,0)} sets</span></span>${(v=>tag(v.d,v.rows.some(r=>r.p)))(verdict(w))}</button></li>`;
 const plates=e=>e.sets.map(s=>`<i class="${s.done?'d':''}"></i>`).join('')+`<span class="sm soft" style="margin-left:5px">${e.sets.filter(s=>s.done).length}/${e.sets.length}</span>`;
 const advHead=a=>group(a.sets.map(line));
@@ -1080,7 +1096,7 @@ saveEdit:()=>{const o=clean(edit);if(!o.entries.length)return A.wremove();put('w
 wremove:()=>ask('Training verwijderen?','Verwijderen',()=>{del('wo',edit.id);go('history')},'Dit kan niet ongedaan worden gemaakt.'),
 xoff:()=>{const x=S.ex[V.id];if(x.off)delete x.off;else x.off=true;put('ex',x);render()},toDash:()=>toDash(),link:()=>link(),
 useRemote:()=>{const d=remoteCopy;shut();restore(d)},useLocal:()=>{shut();render();toDash()},
-nSet:()=>N.openSettings(),readyTry:async()=>{ready={};await getReady();render()},move:()=>moveSheet(),moveGo:()=>moveGo(),moveDone:()=>{setMoved(true);setTimeout(()=>{shut();render()},400)},mBack:()=>{setMoved(false);render();if(S.dash.dirty)later(3000)},
+tyYes:()=>fixTypo(true),tyNo:()=>fixTypo(false),nSet:()=>N.openSettings(),readyTry:async()=>{ready={};await getReady();render()},move:()=>moveSheet(),moveGo:()=>moveGo(),moveDone:()=>{setMoved(true);setTimeout(()=>{shut();render()},400)},mBack:()=>{setMoved(false);render();if(S.dash.dirty)later(3000)},
 unlink:()=>ask('Ontkoppelen van Google Drive?','Ontkoppelen',()=>{saveLink({});sent=false;dashErr='';render()},'Je trainingen blijven op dit toestel en in Drive staan. Er komen geen nieuwe back-ups meer bij.'),
 copyCode:async()=>{const b=$('[data-a=copyCode]');try{await navigator.clipboard.writeText(await(await fetch('koppeling.gs')).text());b.textContent='Gekopieerd'}catch{b.textContent='Kopiëren lukte niet'}},
 install:async()=>{const p=inst;inst=null;await p?.prompt();render()},
@@ -1094,7 +1110,7 @@ document.addEventListener('keydown',e=>{if(e.key!=='Enter')return;if(e.target.id
 const I={
 rname:v=>{const r=S.ro[V.id];r.name=v.trim()||'Nieuwe routine';put('ro',r)},
 wname:v=>{edit.name=v.trim()||'Training'},
-wdate:v=>{if(!v)return;const[y,m,d]=v.split('-').map(Number),o=new Date(edit.start),n=new Date(o);n.setFullYear(y,m-1,d);if(edit.end)edit.end=new Date(new Date(edit.end).getTime()+n-o).toISOString();edit.entries.forEach(e=>{if(e.t)e.t=new Date(+new Date(e.t)+(n-o)).toISOString()});edit.start=n.toISOString()},
+wdate:v=>{if(!v)return;const[y,m,d]=v.split('-').map(Number),o=new Date(edit.start),n=new Date(o);n.setFullYear(y,m-1,d);if(edit.end)edit.end=new Date(+new Date(edit.end)+(n-o)).toISOString();edit.entries.forEach(e=>{if(e.t)e.t=new Date(+new Date(e.t)+(n-o)).toISOString()});edit.start=n.toISOString()},
 wnote:v=>{cur().note=v;changed()},enote:v=>{cur().entries[open].note=v;changed()},
 set:(v,d)=>{const s=cur().entries[open].sets[d.n],n=num(v);s[d.k]=n!=null&&d.k!=='kg'?Math.round(n):n;
   if(d.k==='reps'){delete s.rir;const was=s.done;s.done=n>0;if(s.done&&!was)rested(s);const e=cur().entries[open];if(s.done&&V.v==='workout')e.t??=new Date().toISOString();if(s.done&&s.kg==null){const g=ghosts(cur().entries[open],cur()).g[d.n];if(g){s.kg=g.kg;$(`#s${d.n}kg`).value=f(g.kg)}}}
