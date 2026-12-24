@@ -1,0 +1,15 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <color name="vlak">#ffffff</color>
+    <color name="icoon">#1557c0</color>
+    <bool name="licht">true</bool>
+    <style name="App" parent="@android:style/Theme.DeviceDefault.DayNight">
+        <item name="android:windowActionBar">false</item>
+        <item name="android:windowNoTitle">true</item>
+        <item name="android:windowBackground">@color/vlak</item>
+        <item name="android:statusBarColor">@color/vlak</item>
+        <item name="android:navigationBarColor">@color/vlak</item>
+        <item name="android:windowLightStatusBar">@bool/licht</item>
+        <item name="android:windowLightNavigationBar">@bool/licht</item>
+    </style>
+</resources>

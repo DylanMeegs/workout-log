@@ -1,0 +1,9 @@
+<manifest xmlns:android="http://schemas.android.com/apk/res/android" package="test.muziek" android:versionCode="1" android:versionName="1">
+    <uses-sdk android:minSdkVersion="29" android:targetSdkVersion="33" />
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE" />
+    <uses-permission android:name="android.permission.WAKE_LOCK" />
+    <application android:label="Testmuziek">
+        <activity android:name=".Start" android:exported="true" />
+        <service android:name=".Speler" android:exported="false" android:foregroundServiceType="mediaPlayback" />
+    </application>
+</manifest>
