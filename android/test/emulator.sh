@@ -12,4 +12,9 @@ if adb install app/workout-log.apk | grep -q Success; then
   adb exec-out screencap -p > "$1/9-echt.png"
   adb shell pidof nl.workoutlog.app && echo "ok   ondertekende app opent" >> "$1/uitslag.txt" || { echo "FAIL ondertekende app opent" >> "$1/uitslag.txt"; R=1; }
 else echo "FAIL ondertekende app installeert" >> "$1/uitslag.txt"; R=1; fi
+# Staat online hetzelfde als hier?
+L=https://dylanmeegs.github.io/workout-log
+for f in app/workout-log.apk index.html sw.js koppeling.gs; do
+  curl -fsS "$L/$f?$RANDOM" | cmp -s - "$f" && echo "ok   online: $f" >> "$1/uitslag.txt" || echo "let op, online anders: $f" >> "$1/uitslag.txt"
+done
 exit $R
