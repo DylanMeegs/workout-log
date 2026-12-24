@@ -27,7 +27,7 @@ import android.util.Log;
  * voorrang voor geluid: Android zet je muziek dan zachter en daarna vanzelf weer terug.
  */
 public class TimerService extends Service {
-    static final String START = "start", STOP = "stop", CANCEL = "cancel";
+    static final String START = "start", STOP = "stop", CANCEL = "cancel", PLUS = "plus";
     static final int ID = 1;
     static final String TAG = "Rusttimer";
     /** Zo lang blijft de muziek zachter. */
@@ -35,13 +35,14 @@ public class TimerService extends Service {
 
     /** Tijdstip waarop de rust voorbij is, of 0 als er geen timer loopt. */
     static volatile long end = 0;
-    /** Wordt aangeroepen als je de timer in de melding stopt. */
-    static volatile Runnable onCancel;
+    /** Wordt aangeroepen als je de timer in de melding stopt of verlengt. */
+    static volatile Runnable onChange;
 
     private final Handler handler = new Handler(Looper.getMainLooper());
     private final AudioAttributes attributes = new AudioAttributes.Builder()
             .setUsage(AudioAttributes.USAGE_MEDIA).setContentType(AudioAttributes.CONTENT_TYPE_SONIFICATION).build();
     private boolean sound, duck;
+    private String next = "";
     private PowerManager.WakeLock lock;
     private AudioFocusRequest focus;
     private AudioTrack track;
@@ -60,10 +61,10 @@ public class TimerService extends Service {
         }
     };
 
-    static void start(Context c, long until, boolean sound, boolean duck) {
+    static void start(Context c, long until, boolean sound, boolean duck, String next) {
         end = until;
         c.startForegroundService(new Intent(c, TimerService.class).setAction(START)
-                .putExtra("end", until).putExtra("sound", sound).putExtra("duck", duck));
+                .putExtra("end", until).putExtra("sound", sound).putExtra("duck", duck).putExtra("next", next));
     }
 
     static void stop(Context c) {
@@ -97,18 +98,31 @@ public class TimerService extends Service {
             end = i.getLongExtra("end", 0);
             sound = i.getBooleanExtra("sound", true);
             duck = i.getBooleanExtra("duck", true);
-            show(running());
-            lock.acquire(Math.max(0, end - System.currentTimeMillis()) + 15000);
-            check.run();
+            next = i.getStringExtra("next") == null ? "" : i.getStringExtra("next");
+            count();
+        } else if (PLUS.equals(action) && end > System.currentTimeMillis()) {
+            end += 30000;
+            count();
+            changed();
         } else {
             end = 0;
             Log.i(TAG, "gestopt");
             stopForeground(STOP_FOREGROUND_REMOVE);
             stopSelf();
-            Runnable r = onCancel;
-            if (CANCEL.equals(action) && r != null) r.run();
+            if (CANCEL.equals(action)) changed();
         }
         return START_NOT_STICKY;
+    }
+
+    private void count() {
+        show(running());
+        lock.acquire(Math.max(0, end - System.currentTimeMillis()) + 15000);
+        check.run();
+    }
+
+    private void changed() {
+        Runnable r = onChange;
+        if (r != null) r.run();
     }
 
     private void show(Notification n) {
@@ -126,17 +140,20 @@ public class TimerService extends Service {
     }
 
     private Notification running() {
-        PendingIntent stop = PendingIntent.getService(this, 1,
-                new Intent(this, TimerService.class).setAction(CANCEL), PendingIntent.FLAG_IMMUTABLE);
-        return base("loopt").setContentTitle("Rust").setContentText("Tot je volgende set").setCategory(Notification.CATEGORY_STOPWATCH)
+        return base("loopt").setContentTitle("Rust").setContentText(next.isEmpty() ? "Tot je volgende set" : "Straks: " + next).setCategory(Notification.CATEGORY_STOPWATCH)
                 .setWhen(end).setShowWhen(true).setUsesChronometer(true).setChronometerCountDown(true)
                 .setOngoing(true).setOnlyAlertOnce(true)
-                .addAction(new Notification.Action.Builder(null, "Stoppen", stop).build()).build();
+                .addAction(button(1, "Stoppen", CANCEL)).addAction(button(2, "+30 sec", PLUS)).build();
+    }
+
+    private Notification.Action button(int id, String text, String action) {
+        return new Notification.Action.Builder(null, text, PendingIntent.getService(this, id,
+                new Intent(this, TimerService.class).setAction(action), PendingIntent.FLAG_IMMUTABLE)).build();
     }
 
     private void finish() {
         end = 0;
-        show(base("klaar").setContentTitle("Rust voorbij").setContentText("Tijd voor je volgende set")
+        show(base("klaar").setContentTitle("Rust voorbij").setContentText(next.isEmpty() ? "Tijd voor je volgende set" : next)
                 .setCategory(Notification.CATEGORY_REMINDER).setAutoCancel(true).setTimeoutAfter(10 * 60000).build());
         if (duck) {
             focus = new AudioFocusRequest.Builder(AudioManager.AUDIOFOCUS_GAIN_TRANSIENT_MAY_DUCK)

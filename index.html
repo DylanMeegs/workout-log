@@ -110,6 +110,7 @@ label>*{margin-top:4px;color:var(--ink)}
 .pl i{width:8px;height:26px;border-radius:3px;border:1.5px solid var(--mid)}
 .pl i.d{background:var(--red);border-color:var(--red)}
 .body{padding:0 0 20px}.body>*+*{margin-top:12px}
+p.fix{white-space:pre-line;border-left:3px solid var(--blue);padding-left:10px}
 .adv{background:var(--fill);border-radius:8px;padding:10px 12px}
 .adv button:not(.pri){background:var(--bg)}
 .adv b{display:block;font:700 21px/1.15 var(--head)}
@@ -366,12 +367,29 @@ async function restore(docs){
   localStorage.removeItem(KEY);localStorage.removeItem(KEY+'.ar');stopKeep=true;location.reload();
 }
 const countOf=d=>Object.entries(d).reduce((t,[p,x])=>t+(p.startsWith('archive/')?x.workouts?.length||0:p.startsWith('workouts/')&&!x.gone&&!Object.keys(d).some(k=>k.startsWith('archive/')&&d[k].workouts?.some(w=>w.id===x.id))?1:0),0);
+/* ---------- Herstel uit het health dashboard ----------
+   Het dashboard schrijft herstel.json in Drive. Alleen het advies van vandaag telt. */
+const HK='workoutlog.ready',SCRIPTV=2;
+let ready={};try{ready=JSON.parse(localStorage.getItem(HK)||'{}')}catch{}
+async function getReady(){
+  if(!LINK.url||moved||!navigator.onLine||(ready.at>Date.now()-(ready.d?.datum===ymd(new Date())?36e5:6e5)))return;
+  try{
+    const o=await ask2({action:'herstel'}),d=o.herstel?JSON.parse(o.herstel):null;
+    ready={at:Date.now(),v:o.versie||SCRIPTV,d:d&&/^\d{4}-\d\d-\d\d$/.test(d.datum)?d:null};
+  }catch(e){if(e?.code!=='script')return;ready={at:Date.now(),v:1,d:null}}
+  try{localStorage.setItem(HK,JSON.stringify(ready))}catch{}
+  if(V.v==='home'||V.v==='settings')soft();
+}
+const SCEN={A:['Train zoals gepland','Ga voor je doelen.'],B:['Doe je volledige programma','Stop bij de laatste sets van je grote oefeningen 1 rep voor falen. Doe geen extra sets.'],C:['Doe het vandaag rustiger','Doe ongeveer 60% van je sets, met 1 tot 2 reps voor falen.']};
+const readyNow=()=>{const d=ready.d;return d&&d.datum===ymd(new Date())&&SCEN[d.scenario]?d:null};
+const readyBox=()=>{const d=readyNow();if(!d)return'';const[a,b]=SCEN[d.scenario],n=num(d.score);
+  return`<div class="adv" style="margin-top:16px"><b>${a}</b><p class="sm">${n!=null?`Je herstel is ${f(n,0)} van de 100. `:''}${typeof d.tekst==='string'&&d.tekst.trim()?esc(d.tekst.trim().slice(0,300)):b}</p></div>`};
 /* ---------- Overzetten naar de Android-app ----------
    De app heeft eigen opslag. De web-app maakt een laatste back-up en geeft de Drive-koppeling door; de app haalt alles daar op. */
-const APK='app/workout-log.apk',MK='workoutlog.moved';
+const APPV=1,APK='app/workout-log.apk',MK='workoutlog.moved';
 let moved=false;try{moved=!!localStorage.getItem(MK)}catch{}
 const setMoved=v=>{moved=v;try{v?localStorage.setItem(MK,'1'):localStorage.removeItem(MK)}catch{}};
-const moveBox=()=>!ANDROID?'':moved?'<div class="dash"><span>Je gebruikt nu de Android-app. Log hier niet meer: deze versie maakt geen back-ups.</span><button data-a="mBack">Toch hier</button></div>':'<div class="dash"><span>Er is een Android-app, met de rusttimer in je meldingen.</span><button data-a="move">Overstappen</button></div>';
+const moveBox=()=>N&&N.version()<APPV?`<div class="dash"><span>Er is een nieuwe versie van de Android-app. Je gegevens blijven staan.</span><a class="btn" href="${new URL(APK,location)}">Downloaden</a></div>`:!ANDROID?'':moved?'<div class="dash"><span>Je gebruikt nu de Android-app. Log hier niet meer: deze versie maakt geen back-ups.</span><button data-a="mBack">Toch hier</button></div>':'<div class="dash"><span>Er is een Android-app, met de rusttimer in je meldingen.</span><button data-a="move">Overstappen</button></div>';
 function moveSheet(){
   if(S.active?.entries.length)return sheet('<h3>Rond eerst je training af</h3><p>Een lopende training gaat niet mee. Rond hem af en stap daarna over.</p><button class="wide" data-a="shut">Sluiten</button>');
   sheet(`<h3>Overstappen naar de Android-app</h3><ol class="steps"><li>Download en installeer de app.<br><a class="btn" href="${APK}" download>App downloaden</a></li><li>Zet je gegevens klaar en open de app.<br><button data-a="moveGo" style="margin-top:6px">Gegevens overzetten</button></li></ol><p class="soft sm" id="mmsg"></p><button class="wide" data-a="shut">Sluiten</button>`);
@@ -726,10 +744,12 @@ home(){
   else{
     const v=verdict(w),c=v.d==null?'':cls(v.d),mx=Math.max(.05,...v.known.map(r=>Math.abs(r.d)));
     h=`<section class="hero ${c}"><p>Laatste training, ${day(w.start)}</p><h1>${esc(w.name)} ${v.d==null?'staat erin':c==='flat'?'ging gelijk':`ging ${word[c]}: ${pct(v.d)}`}</h1>`+
+    (l=>l.length?`<p style="margin:-8px 0 14px;font-weight:600">${l.length===1?'Record':l.length+' records'}: ${l.map(e=>esc(nameOf(e))).join(', ')}</p>`:'')(records(w))+
     (v.known.length?`<dl class="dv">${v.rows.map(r=>`<dt>${esc(nameOf(r.e))}</dt>`+(r.d==null?`<dd></dd><dd class="n">${r.p?'n.v.t.':'nieuw'}</dd>`:`<dd><div class="t"><i class="${r.d<0?'n':''}" style="width:${Math.abs(r.d)/mx*96}%"></i></div></dd><dd class="n">${cls(r.d)==='flat'&&r.x?(r.x>0?'+':'−')+Math.abs(r.x)+' part.':pct(r.d)}</dd>`)).join('')}</dl>`:'<p>De volgende keer zie je hier per oefening of je vooruitging.</p>')+'</section>';
   }
   h+='<div class="go">'+(S.active?.entries.length?`<button class="pri" data-a="resume">Verder met ${esc(S.active.name)}</button>`:next?`<button class="pri" data-a="start" data-id="${next.id}">Start ${esc(next.name)}</button><button data-a="tab" data-id="routines">Andere</button>`:w||ro.length?'<button class="pri" data-a="tab" data-id="routines">Training kiezen</button>':'<button data-a="startEmpty">Of start een lege training</button>')+'</div>';
   if(next&&w&&!S.active?.entries.length){const n=Math.round((nx.d-noon(new Date()))/DAY);h+=`<p class="soft sm" style="margin-top:8px">Volgende training: ${esc(next.name)}, ${n<1?'vandaag':n===1?'morgen':day(nx.d,{weekday:'long',day:'numeric',month:'long'})}.</p>`}
+  if(w&&!(+noon(new Date(w.start))===+noon(new Date())))h+=readyBox();
   h+=instBox()+moveBox()+dashBox(false);
   if(isEmpty()&&!LINK.url)h+='<div class="dash"><span>Heb je al trainingen in Google Drive staan?</span><button data-a="settings">Koppelen</button></div>';
   if(w){
@@ -767,13 +787,13 @@ edit(){
   return h;
 },
 history(){
-  const al=all(),ws=al.slice(0,shown);let m='';
-  return top('Historie')+(ws.length?ws.map(w=>{const k=day(w.start,{month:'long',year:'numeric'}),x=k!==m?`${m?'</ul>':''}<h2 style="margin-top:${m?28:4}px">${k}</h2><ul class="list">`:'';m=k;return x+wrow(w)}).join('')+'</ul>'+(al.length>shown?`<button class="wide" style="margin-top:16px" data-a="more">Oudere trainingen (${al.length-shown})</button>`:''):'<p>Je afgeronde trainingen komen hier te staan.</p>');
+  const names=[...new Set(all().map(w=>w.name))],al=V.nm?all().filter(w=>w.name===V.nm):all(),ws=al.slice(0,shown);let m='';
+  return top('Historie')+(names.length>1?`<label>Toon<select id="hn" data-c="hn"><option value="">Alle trainingen</option>${names.map(n=>`<option ${n===V.nm?'selected':''}>${esc(n)}</option>`).join('')}</select></label><div style="height:16px"></div>`:'')+(ws.length?ws.map(w=>{const k=day(w.start,{month:'long',year:'numeric'}),x=k!==m?`${m?'</ul>':''}<h2 style="margin-top:${m?28:4}px">${k}</h2><ul class="list">`:'';m=k;return x+wrow(w)}).join('')+'</ul>'+(al.length>shown?`<button class="wide" style="margin-top:16px" data-a="more">Oudere trainingen (${al.length-shown})</button>`:''):'<p>Je afgeronde trainingen komen hier te staan.</p>');
 },
 detail(){
   const w=getW(V.id);if(!w)return VIEWS.history();
-  const v=verdict(w),min=w.end?Math.round((new Date(w.end)-new Date(w.start))/6e4):0;
-  return top(esc(w.name),'<button data-a="editW">Wijzig</button>','back')+`<p class="soft">${day(w.start,{weekday:'long',day:'numeric',month:'long',year:'numeric'})}${min>0&&min<360?`, ${min} minuten`:''}</p>${w.note?`<p style="margin-top:8px">${esc(w.note)}</p>`:''}<ul class="list" style="margin-top:16px">${w.entries.map(e=>{const r=v.rows.find(r=>r.e===e);return`<li><button class="item" data-a="exercise" data-id="${e.exId}" data-var="${e.varId||''}"><span><b>${esc(nameOf(e))}</b>${varName(e)?`<span class="soft">${esc(varName(e))}</span><br>`:''}${lines(e.sets)}${e.note?`<br><span class="soft">${esc(e.note)}</span>`:''}</span>${r?tag(r.d,r.p,r.x):''}</button></li>`}).join('')}</ul>`;
+  const v=verdict(w),rec=records(w),min=w.end?Math.round((new Date(w.end)-new Date(w.start))/6e4):0;
+  return top(esc(w.name),'<button data-a="editW">Wijzig</button>','back')+`<p class="soft">${day(w.start,{weekday:'long',day:'numeric',month:'long',year:'numeric'})}${min>0&&min<360?`, ${min} minuten`:''}</p>${w.note?`<p style="margin-top:8px">${esc(w.note)}</p>`:''}<ul class="list" style="margin-top:16px">${w.entries.map(e=>{const r=v.rows.find(r=>r.e===e);return`<li><button class="item" data-a="exercise" data-id="${e.exId}" data-var="${e.varId||''}"><span><b>${esc(nameOf(e))}</b>${varName(e)?`<span class="soft">${esc(varName(e))}</span><br>`:''}${lines(e.sets)}${rec.includes(e)?'<br><b class="sm">Record</b>':''}${e.note?`<br><span class="soft">${esc(e.note)}</span>`:''}</span>${r?tag(r.d,r.p,r.x):''}</button></li>`}).join('')}</ul>`;
 },
 exercises(){
   const xs=recent(),off=Object.values(S.ex).filter(x=>x.off);
@@ -788,31 +808,41 @@ exercise(){
   (vs.length?`<label>Uitvoering<select id="xva" data-c="xva"><option value="">Zonder uitvoering</option>${varsOf(x).map(v=>`<option value="${v.id}" ${v.id===V.va?'selected':''}>${esc(v.name)}</option>`).join('')}</select></label>`:'')+
   (h.length?`<h2>Geschatte kracht (1RM)</h2><div class="chart"><svg id="chart" role="img" aria-label="Verloop van je geschatte 1RM"></svg><output></output></div><h2>Vorige keren</h2><ul class="list">${h.slice(0,30).map((s,i)=>`<li><button class="item" data-a="detail" data-id="${s.w.id}"><span><b>${day(s.w.start)}</b>${lines(s.sets)}${s.e.note?`<br><span class="soft">${esc(s.e.note)}</span>`:''}</span>${tag(h[i+1]?compare(s.sets,h[i+1].sets):null,h[i+1],h[i+1]?parts(s.sets)-parts(h[i+1].sets):0)}</button></li>`).join('')}</ul>`:'<p style="margin-top:16px">Nog niet gedaan met deze uitvoering.</p>')+
   `<h2>Uitvoeringen</h2><ul class="list">${vs.map((v,i)=>`<li class="row" style="padding:8px 0"><input class="g" id="v${v.id}" data-i="vname" data-n="${i}" value="${esc(v.name)}" aria-label="Naam uitvoering"><button data-a="vdel" data-n="${i}">Weg</button></li>`).join('')}</ul><button class="wide" style="margin-top:12px" data-a="newVar" data-for="exercise">+ Uitvoering</button>
-  <h2>Instellingen</h2><div class="stack"><label>Naam<input id="xname" data-i="xname" value="${esc(x.name)}"></label>${musForm(x,i=>`data-c="xmus" data-n="${i}" id="xm${i}"`)}<div class="two">${fld('lo','Reps vanaf',c.lo)}${fld('hi','Reps tot',c.hi)}${fld('step','Kleinste stap in kg',c.step)}</div><p class="soft sm">Leeg betekent: je algemene instelling.</p><button class="wide" data-a="xoff">${x.off?'Weer gebruiken':'Deze oefening doe ik niet meer'}</button><button class="warn" data-a="xremove">Oefening verwijderen</button></div>`;
+  <h2>Instellingen</h2><div class="stack"><label>Naam<input id="xname" data-i="xname" value="${esc(x.name)}"></label>${musForm(x,i=>`data-c="xmus" data-n="${i}" id="xm${i}"`)}<div class="two">${fld('lo','Reps vanaf',c.lo)}${fld('hi','Reps tot',c.hi)}${fld('step','Kleinste stap in kg',c.step)}${fld('rest','Rusttijd in seconden',c.rest)}</div><p class="soft sm">Leeg betekent: je algemene instelling.</p><button class="wide" data-a="xoff">${x.off?'Weer gebruiken':'Deze oefening doe ik niet meer'}</button><button class="warn" data-a="xremove">Oefening verwijderen</button></div>`;
 },
 settings(){
   const c=cfg(),fld=(k,l)=>`<label>${l}<input id="c${k}" data-i="cnum" data-k="${k}" inputmode="decimal" value="${f(S.cfg[k])}" placeholder="${f(DEF[k])}"></label>`;
   return top('Instellingen','','backHome')+`<div class="two">${fld('lo','Reps vanaf')}${fld('hi','Reps tot')}${fld('step','Kleinste stap in kg')}${fld('pct','Gewicht omhoog met %')}${fld('pw','Partials tellen mee voor %')}${fld('goal','Directe sets per week, vanaf')}${fld('goalHi','Directe sets per week, tot')}</div>
   <h2>Rusttimer</h2><button class="wide" data-a="tPick">Rusttijd: ${mmss(c.rest)}</button><label class="chk"><input type="checkbox" data-c="cbool" data-k="auto" ${c.auto?'checked':''}>Start vanzelf als een set klaar is</label><label class="chk"><input type="checkbox" data-c="cbool" data-k="snd" ${c.snd?'checked':''}>Geluid als de rust voorbij is</label>${N?`<label class="chk"><input type="checkbox" data-c="cbool" data-k="duck" ${c.duck?'checked':''}>Muziek even zachter als de rust voorbij is</label>${N.notifies()?'':'<div class="dash"><span>Meldingen staan uit, dus je ziet de timer niet aftellen.</span><button data-a="nSet">Aanzetten</button></div>'}`:''}
-  <h2>Back-up en health dashboard</h2>${dashBox(true)}${LINK.url?`<p class="soft sm" style="margin-top:8px">Na elke training en wijziging gaat er een back-up naar de map Workout app in je Google Drive, en een export naar Workout log exports voor je health dashboard.</p><div class="tools" style="margin-top:12px"><button data-a="unlink">Ontkoppelen</button></div>`:`<p style="margin:12px 0">Koppel de app aan je eigen Google Drive. Dat doe je één keer.</p><ol class="steps"><li>Kopieer de code.<br><button data-a="copyCode" style="margin-top:6px">Code kopiëren</button></li><li>Open <a href="https://script.google.com/home/projects/create" target="_blank" rel="noopener" style="color:inherit">een nieuw Google-script</a>, vervang alles door de code en bewaar.</li><li>Kies Implementeren, Nieuwe implementatie, type Web-app. Uitvoeren als: ik. Toegang: iedereen. Geef toestemming.</li><li>Kopieer de link van de web-app en plak hem hier. Deel hem met niemand.</li></ol><label style="margin-top:12px">Link van de web-app<input id="lurl" inputmode="url" autocomplete="off" placeholder="https://script.google.com/macros/s/…/exec"></label><p id="lmsg" class="sm" role="status" style="margin:8px 0"></p><button class="pri wide" data-a="link">Koppelen</button>`}
+  <h2>Back-up en health dashboard</h2>${dashBox(true)}${LINK.url?`<p class="soft sm" style="margin-top:8px">Na elke training en wijziging gaat er een back-up naar de map Workout app in je Google Drive, en een export naar Workout log exports voor je health dashboard.</p>${ready.v===1?`<div class="stack" style="margin-top:12px"><p>De app kan ook je herstel van vandaag uit het health dashboard tonen. Daarvoor moet je het Google-script één keer bijwerken:</p><ol class="steps"><li>Kopieer de nieuwe code.<br><button data-a="copyCode" style="margin-top:6px">Code kopiëren</button></li><li>Open <a href="https://script.google.com/home" target="_blank" rel="noopener" style="color:inherit">je Google-scripts</a>, kies het script van de workout app, vervang alle code en bewaar.</li><li>Kies Implementeren, Implementaties beheren, het potlood, bij Versie Nieuwe versie, en Implementeren. De link blijft gelijk.</li></ol><button class="wide" data-a="readyTry">Controleren</button></div>`:''}<div class="tools" style="margin-top:12px"><button data-a="unlink">Ontkoppelen</button></div>`:`<p style="margin:12px 0">Koppel de app aan je eigen Google Drive. Dat doe je één keer.</p><ol class="steps"><li>Kopieer de code.<br><button data-a="copyCode" style="margin-top:6px">Code kopiëren</button></li><li>Open <a href="https://script.google.com/home/projects/create" target="_blank" rel="noopener" style="color:inherit">een nieuw Google-script</a>, vervang alles door de code en bewaar.</li><li>Kies Implementeren, Nieuwe implementatie, type Web-app. Uitvoeren als: ik. Toegang: iedereen. Geef toestemming.</li><li>Kopieer de link van de web-app en plak hem hier. Deel hem met niemand.</li></ol><label style="margin-top:12px">Link van de web-app<input id="lurl" inputmode="url" autocomplete="off" placeholder="https://script.google.com/macros/s/…/exec"></label><p id="lmsg" class="sm" role="status" style="margin:8px 0"></p><button class="pri wide" data-a="link">Koppelen</button>`}
   <div class="tools" style="margin-top:12px"><button data-a="saveFile">Back-up als bestand</button><button data-a="openFile">Bestand terugzetten</button></div>
   <h2>Zo werkt het advies</h2><div class="stack"><p>Eerst komen er reps bij, daarna gewicht. Haal je in elke set ${c.hi} volledige reps, dan gaat het gewicht ongeveer ${f(c.pct)}% omhoog, afgerond op stappen van ${f(c.step)} kg. Anders blijft het gewicht staan en probeer je een rep meer.</p><p>De Amerikaanse sportartsenvereniging ACSM adviseert 2 tot 10% erbij zodra je 1 tot 2 reps boven je doel komt. In een studie van 8 weken gaf meer reps doen ongeveer evenveel spiergroei als meer gewicht pakken.</p><p>De volgende training volgt je vaste trainingsdagen, die je per routine instelt. Heb je er deze week een gemist, dan haal je die eerst in. Je krijgt nooit twee keer achter elkaar dezelfde training, en de dag erna ook niet een die voor de helft of meer hetzelfde traint.</p><p>De trend per spier is de gemiddelde verandering van je beste set per oefening en uitvoering, over 12 weken. In je eigen log kostte elke eerdere set voor dezelfde spier ongeveer 1% kracht. Daar corrigeert de app voor. Een proefje vergelijkt je niveau tijdens de proef met dezelfde tijd ervoor. Vier weken is kort, dus alleen een groot verschil is duidelijk te zien.</p><p>Beter of minder is het gemiddelde verschil per set in geschatte 1RM: gewicht × (1 + reps / 30). Alleen volledige reps tellen daarin mee. Zijn gewicht en reps gelijk, dan zie je of je meer of minder partials deed. Alleen dezelfde uitvoering wordt vergeleken.</p>
   <p>Partials aan het einde van een set tellen mee als extra trainingsvolume. Doe je er evenveel als reps, dan telt de set als ${f(1+c.pw/100)} set. In een studie van 10 weken groeide de kuit 9,6% met partials na falen en 6,7% zonder. In een andere studie gaf de helft van de sets, aangevuld met partials, evenveel groei als alle sets zonder. Dat is alleen gemeten bij kuiten van ongetrainde mannen, dus de app telt partials voorzichtig: voor ${f(c.pw)}%.</p><p>Het weekdoel is ${f(c.goal)} tot ${f(c.goalHi)} directe sets per spier, bijvoorbeeld 2 trainingen van 2 tot 4 sets. In een analyse van 67 studies was ongeveer 4 sets per week genoeg voor meetbare spiergroei, waarbij een indirecte set half telt. Tot 10 sets leverde elke set het meeste op. Meer kan nog iets extra geven, maar steeds minder per set.</p>
   <p class="soft sm"><a href="https://sportrxiv.org/index.php/server/preprint/view/460" style="color:inherit">Pelland e.a.</a>, <a href="https://pmc.ncbi.nlm.nih.gov/articles/PMC11847862/" style="color:inherit">Larsen e.a., 2025</a>, <a href="https://ro.ecu.edu.au/ecuworks2022-2026/7935" style="color:inherit">studie met gelijk volume</a>, <a href="https://pubmed.ncbi.nlm.nih.gov/19204579/" style="color:inherit">ACSM, 2009</a> en <a href="https://peerj.com/articles/14142" style="color:inherit">Plotkin e.a., 2022</a></p></div>`;
 }};
+/* Record: hogere geschatte 1RM dan alle eerdere keren met dezelfde uitvoering. Pas vanaf de vierde keer, en meer dan 25% sprong telt niet. */
+function records(w){
+  return w.entries.filter(e=>{
+    const p=past(e.exId,e.varId,w.start,w.id),k=Math.max(0,...work(e).map(e1));if(p.length<3||!k)return false;
+    const b=Math.max(...p.map(x=>Math.max(...x.sets.map(e1))));return b>0&&k>b*1.0001&&k<b*1.25;
+  });
+}
 const wrow=w=>`<li><button class="item" data-a="detail" data-id="${w.id}"><span><b>${esc(w.name)}</b><span class="soft sm">${day(w.start)}, ${w.entries.reduce((t,e)=>t+work(e).length,0)} sets</span></span>${(v=>tag(v.d,v.rows.some(r=>r.p)))(verdict(w))}</button></li>`;
 const plates=e=>e.sets.map(s=>`<i class="${s.done?'d':''}"></i>`).join('')+`<span class="sm soft" style="margin-left:5px">${e.sets.filter(s=>s.done).length}/${e.sets.length}</span>`;
 const advHead=a=>group(a.sets.map(line));
 /* Bij een ingevulde set betekent leeg: geen partials. */
 const ph=(s,G)=>s.done?'0':f(G?.part??0);
+/* Vaste notitie, zoals de stand van een stoel: hoort bij de uitvoering, of bij de oefening als er geen gekozen is. */
+const fixAt=e=>{const x=S.ex[e.exId];return x&&(e.varId&&(x.vars||[]).find(v=>v.id===e.varId)||x)},fixOf=e=>fixAt(e)?.fix||'';
 function panel(e,i,w){
   const{p,a,g}=ghosts(e,w),x=exOf(e.exId),vs=varsOf(x);let n=0;
   return`<div class="body"><div class="row" style="align-items:end"><label class="g">Uitvoering<select id="evar" data-c="evar"><option value="">Kies uitvoering</option>${vs.map(v=>`<option value="${v.id}" ${v.id===e.varId?'selected':''}>${esc(v.name)}</option>`).join('')}</select></label><button data-a="newVar" data-for="entry" aria-label="Nieuwe uitvoering" style="width:50px;font-size:22px;padding:0">+</button></div>
+  ${fixOf(e)?`<p class="sm fix"><b>Vast:</b> ${esc(fixOf(e))}</p>`:''}
   <div class="adv">${a?`<b>Doel: ${advHead(a)}</b><p class="sm">${a.why}</p><p class="sm soft" style="margin-top:6px">Vorige keer (${day(p.w.start)}): ${lines(p.sets)}${p.e.note?`. ${esc(p.e.note)}`:''}</p>`:`<p class="sm">Eerste keer${e.varId?' met deze uitvoering':''}. Kies een gewicht waarmee je ${x.lo??cfg().lo} tot ${x.hi??cfg().hi} reps haalt. Daarna krijg je hier een doel.</p>`}${w===S.active&&S.cfg.tr&&!trOver(S.cfg.tr)&&x.muscle===S.cfg.tr.m?`<p class="sm" style="margin-top:6px">Proefje, dag ${trDay(S.cfg.tr)} van ${S.cfg.tr.days}: ${e.exId===S.cfg.tr.ex?does(S.cfg.tr.kind,esc(x.name))+'. ':''}Blijf bij dezelfde uitvoering.</p>`:''}</div>
   <div class="sets"><span>Set</span><span>Kg</span><span>Reps</span><span>Partials</span><span></span>${e.sets.map((s,j)=>{if(!s.warm)n++;const G=g[j]||{};return`<button data-a="setmenu" data-n="${j}" aria-label="Opties voor set ${j+1}">${s.warm?'W':n}</button>${['kg','reps','part'].map(k=>`<input id="s${j}${k}" data-i="set" data-n="${j}" data-k="${k}" inputmode="${k==='kg'?'decimal':'numeric'}" autocomplete="off" aria-label="${{kg:'Kilo',reps:'Reps',part:'Partials'}[k]} set ${j+1}" value="${f(s[k])}" placeholder="${k==='part'?ph(s,G):f(G[k])}">`).join('')}<button class="ok" data-a="done" data-n="${j}" aria-pressed="${!!s.done}" aria-label="Set ${j+1} klaar"><svg viewBox="0 0 24 24"><path d="M4 12l6 6L20 6"/></svg></button>`}).join('')}</div>
   <button class="wide" data-a="addSet">+ Set</button>
   <label>Notitie<textarea id="enote" data-i="enote" rows="2" placeholder="Bijvoorbeeld: stoel op stand 4">${esc(e.note||'')}</textarea></label>
-  <div class="tools"><button data-a="exhist">Historie</button><button data-a="pick" data-for="swap">Vervang</button><button data-a="edel">Haal weg</button></div></div>`;
+  <div class="tools"><button data-a="fix">Vaste notitie</button><button data-a="exhist">Historie</button><button data-a="pick" data-for="swap">Vervang</button><button data-a="edel">Haal weg</button></div></div>`;
 }
 /* Een gewijzigde oude training niet ongemerkt weggooien. */
 const leaveEdit=fn=>!eq(clean(edit),clean(getW(edit.id)?{...copy(getW(edit.id)),entries:copy(getW(edit.id).entries).map(e=>({...e,sets:e.sets.map(s=>({...s,done:true}))}))}:edit))?ask('Wijzigingen niet bewaren?','Niet bewaren',fn):fn();
@@ -862,13 +892,22 @@ function chart(){
 const TK='workoutlog.timer',mmss=s=>Math.floor(s/60)+':'+p2(s%60);
 let T={end:0,left:null},tickT=0,ac=null,beeps=[],lock=null;
 try{Object.assign(T,JSON.parse(localStorage.getItem(TK)||'{}'))}catch{}
-const full=()=>cfg().rest*1000,leftMs=()=>T.end?Math.max(0,T.end-Date.now()):T.left??full();
+const restEx=()=>{const w=S.active,e=w&&V.v==='workout'?w.entries[open]:null,x=e&&S.ex[e.exId];return x?.rest?x:null},restNow=()=>restEx()?.rest??cfg().rest;
+const full=()=>restNow()*1000,leftMs=()=>T.end?Math.max(0,T.end-Date.now()):T.left??full();
 let nT=0;
+/* Wat er na de rust komt, voor in de melding: eerst de open oefening, dan de volgende met sets over. */
+function nextSet(){
+  const w=S.active;if(!w)return'';
+  const i=Math.max(0,open),l=[...w.entries.slice(i),...w.entries.slice(0,i)],e=l.find(e=>e.sets.some(s=>!s.done));if(!e)return'Alle sets zijn klaar';
+  const j=e.sets.findIndex(s=>!s.done),s=e.sets[j],g=ghosts(e,w).g[j],kg=s.kg??g?.kg,reps=s.reps??g?.reps;
+  return`${nameOf(e)}, ${s.warm?'opwarmset':'set '+e.sets.slice(0,j+1).filter(x=>!x.warm).length}${reps?': '+(kg?f(kg)+' kg × ':'')+reps:''}`;
+}
 /* De Android-app telt zelf af in de melding. Hij krijgt alleen door wanneer de rust voorbij is, of dat de timer stopt. */
-const native=()=>{if(!N)return;clearTimeout(nT);nT=setTimeout(()=>{if(T.end>Date.now())N.start(T.end,!!cfg().snd,!!cfg().duck);else if(T.left!==0)N.stop()},60)};
+const native=()=>{if(!N)return;clearTimeout(nT);nT=setTimeout(()=>{if(T.end>Date.now())N.start(T.end,!!cfg().snd,!!cfg().duck,nextSet());else if(T.left!==0)N.stop()},60)};
 const saveT=()=>{try{localStorage.setItem(TK,JSON.stringify(T))}catch{}native()};
-/* Gestopt via de melding, of de app was helemaal afgesloten: dan loopt er geen timer meer. */
-const heard=()=>{if(N&&T.end>Date.now()+500&&!N.end()){T={end:0,left:null};try{localStorage.setItem(TK,JSON.stringify(T))}catch{}run()}};
+/* Gestopt of verlengd via de melding, of de app was helemaal afgesloten: neem over wat Android zegt. */
+const heard=()=>{if(!N)return;const e=N.end();if(e&&e>Date.now()&&Math.abs(e-T.end)>500){T={end:e,left:null};try{localStorage.setItem(TK,JSON.stringify(T))}catch{}run()}
+  else if(!e&&T.end>Date.now()+500){T={end:0,left:null};try{localStorage.setItem(TK,JSON.stringify(T))}catch{}run()}};
 window.timerGestopt=heard;window.timerOpnieuw=native;
 /* De piep staat vooraf klaar in de audioklok, zodat hij ook op tijd is als de pagina even op de achtergrond staat. */
 const wakeAudio=()=>{try{ac??=new AudioContext();if(ac.state!=='running')ac.resume()}catch{}};
@@ -913,10 +952,11 @@ function tick(){
   const p=el.querySelector('[data-a=tPlay]'),l=T.end?'Pauze':'Start';
   if(p.getAttribute('aria-label')!==l||!p.querySelector('path').hasAttribute('d')){p.setAttribute('aria-label',l);p.querySelector('path').setAttribute('d',T.end?'M6 5h4v14H6zM14 5h4v14h-4z':'M7 4v16l13-8z')}
 }
-const setRest=s=>{S.cfg.rest=Math.max(5,Math.min(959,s));queue('state/settings',copy(S.cfg))};
+/* Heeft de open oefening een eigen rusttijd, dan passen min, plus en het wiel die aan. */
+const setRest=s=>{s=Math.max(5,Math.min(959,s));const x=restEx();if(x){x.rest=s;put('ex',x)}else{S.cfg.rest=s;queue('state/settings',copy(S.cfg))}};
 /* Min en plus passen de rusttijd aan, en ook de timer die nu loopt. */
 function bump(d){
-  const was=cfg().rest,over=!T.end&&T.left===0;setRest(was+d);const c=(cfg().rest-was)*1000;
+  const was=restNow(),over=!T.end&&T.left===0;setRest(was+d);const c=(restNow()-was)*1000;
   if(T.end){T.end=Math.max(Date.now(),T.end+c);saveT();plan()}
   else{T.left=over||T.left==null||T.left===was*1000?null:Math.max(1000,T.left+c);saveT()}
   tick();
@@ -934,8 +974,8 @@ $('#rest').addEventListener('click',e=>{const b=e.target.closest('[data-t]');if(
 document.addEventListener('visibilitychange',()=>{letGo();if(!document.hidden)heard();if(!document.hidden&&T.end){run();if(T.end)plan()}else awake()});
 function pickRest(){
   const col=(n,l)=>`<div tabindex="0" id="${l}" aria-label="${l==='wm'?'Minuten':'Seconden'}">${Array.from({length:n},(_,i)=>`<span data-a="wTo" data-n="${i}">${l==='wm'?i:p2(i)}</span>`).join('')}</div>`;
-  sheet(`<h3>Rusttijd</h3><div class="wl soft sm"><span>Minuten</span><span>Seconden</span></div><div class="wheel">${col(16,'wm')}${col(60,'ws')}</div><button class="pri wide" data-a="wOk">Instellen</button>`);
-  $('#wm').scrollTop=Math.floor(cfg().rest/60)*44;$('#ws').scrollTop=cfg().rest%60*44;
+  const own=restEx();sheet(`<h3>Rusttijd${own?' voor '+esc(own.name):''}</h3><div class="wl soft sm"><span>Minuten</span><span>Seconden</span></div><div class="wheel">${col(16,'wm')}${col(60,'ws')}</div><button class="pri wide" data-a="wOk">Instellen</button>`);
+  $('#wm').scrollTop=Math.floor(restNow()/60)*44;$('#ws').scrollTop=restNow()%60*44;
 }
 
 /* ---------- Schuifpaneel ---------- */
@@ -1023,6 +1063,8 @@ sdel:d=>{cur().entries[open].sets.splice(d.n,1);changed();shut();render()},
 edel:()=>{const w=cur(),e=w.entries[open],fn=()=>{w.entries.splice(open,1);open=-1;changed();render()};e.sets.some(s=>s.done)?ask(`${esc(nameOf(e))} weghalen?`,'Weghalen',fn,'De ingevulde sets van vandaag verdwijnen.'):fn()},
 exhist:()=>{const w=cur(),e=w.entries[open],h=past(e.exId,undefined,w.start,w.id).slice(0,12);sheet(`<h3>${esc(nameOf(e))}</h3>${h.length?`<ul class="list">${h.map(s=>`<li style="padding:12px 0"><b>${day(s.w.start)}${varName(s.e)?', '+esc(varName(s.e)):''}</b><br>${lines(s.sets)}${s.e.note?`<br><span class="soft">${esc(s.e.note)}</span>`:''}</li>`).join('')}</ul>`:'<p>Je hebt deze oefening nog niet eerder gedaan.</p>'}<button class="wide" data-a="shut">Sluiten</button>`)},
 newVar:d=>{varFor=d.for;sheet('<h3>Nieuwe uitvoering</h3><input id="nv" placeholder="Bijvoorbeeld cable cuff" autocomplete="off" aria-label="Naam uitvoering"><button class="pri wide" data-a="varOk">Toevoegen</button>');$('#nv').focus()},
+fix:()=>{const e=cur().entries[open];sheet(`<h3>Vaste notitie</h3><p class="soft sm">Je ziet hem elke keer bij ${esc(nameOf(e))}${varName(e)?', '+esc(varName(e)):''}.</p><textarea id="fx" rows="3" placeholder="Bijvoorbeeld: stoel op 4, brede greep" aria-label="Vaste notitie">${esc(fixOf(e))}</textarea><button class="pri wide" data-a="fixOk">Bewaren</button><button class="wide" data-a="shut">Annuleren</button>`)},
+fixOk:()=>{const e=cur().entries[open],o=fixAt(e),t=$('#fx').value.trim();if(o){if(t)o.fix=t;else delete o.fix;put('ex',S.ex[e.exId])}shut();render()},
 varOk:()=>{const n=$('#nv').value.trim();if(!n)return $('#nv').focus();const e=varFor==='entry'?cur().entries[open]:null,x=S.ex[e?e.exId:V.id];if(!x)return shut();x.vars??=[];let v=x.vars.find(v=>v.name.toLowerCase()===n.toLowerCase());if(!v){v={id:uid(),name:n};x.vars.push(v);put('ex',x)}if(e){e.varId=v.id;changed()}shut();render()},
 vdel:d=>{const x=S.ex[V.id];ask(`${esc(x.vars[d.n].name)} verwijderen?`,'Verwijderen',()=>{x.vars.splice(d.n,1);put('ex',x);V.va=undefined;render()},'Oude trainingen houden de naam.')},
 finish:()=>{const o=clean(S.active),left=S.active.entries.reduce((t,e)=>t+e.sets.filter(s=>!s.done).length,0);
@@ -1038,7 +1080,7 @@ saveEdit:()=>{const o=clean(edit);if(!o.entries.length)return A.wremove();put('w
 wremove:()=>ask('Training verwijderen?','Verwijderen',()=>{del('wo',edit.id);go('history')},'Dit kan niet ongedaan worden gemaakt.'),
 xoff:()=>{const x=S.ex[V.id];if(x.off)delete x.off;else x.off=true;put('ex',x);render()},toDash:()=>toDash(),link:()=>link(),
 useRemote:()=>{const d=remoteCopy;shut();restore(d)},useLocal:()=>{shut();render();toDash()},
-nSet:()=>N.openSettings(),move:()=>moveSheet(),moveGo:()=>moveGo(),moveDone:()=>{setMoved(true);setTimeout(()=>{shut();render()},400)},mBack:()=>{setMoved(false);render();if(S.dash.dirty)later(3000)},
+nSet:()=>N.openSettings(),readyTry:async()=>{ready={};await getReady();render()},move:()=>moveSheet(),moveGo:()=>moveGo(),moveDone:()=>{setMoved(true);setTimeout(()=>{shut();render()},400)},mBack:()=>{setMoved(false);render();if(S.dash.dirty)later(3000)},
 unlink:()=>ask('Ontkoppelen van Google Drive?','Ontkoppelen',()=>{saveLink({});sent=false;dashErr='';render()},'Je trainingen blijven op dit toestel en in Drive staan. Er komen geen nieuwe back-ups meer bij.'),
 copyCode:async()=>{const b=$('[data-a=copyCode]');try{await navigator.clipboard.writeText(await(await fetch('koppeling.gs')).text());b.textContent='Gekopieerd'}catch{b.textContent='Kopiëren lukte niet'}},
 install:async()=>{const p=inst;inst=null;await p?.prompt();render()},
@@ -1059,7 +1101,7 @@ set:(v,d)=>{const s=cur().entries[open].sets[d.n],n=num(v);s[d.k]=n!=null&&d.k!=
   changed();patch()},
 q:v=>{q=v;$('#picks').innerHTML=pickList()},
 xname:v=>{const x=S.ex[V.id];if(v.trim()){x.name=v.trim();put('ex',x)}},
-xnum:(v,d)=>{const x=S.ex[V.id],n=num(v);if(!n)delete x[d.k];else x[d.k]=n;put('ex',x)},
+xnum:(v,d)=>{const x=S.ex[V.id],n=num(v);if(!n)delete x[d.k];else x[d.k]=d.k==='rest'?Math.max(5,Math.min(959,Math.round(n))):n;put('ex',x)},
 vname:(v,d)=>{const x=S.ex[V.id];if(v.trim()){x.vars[d.n].name=v.trim();put('ex',x)}},
 cnum:(v,d)=>{const n=num(v);if(n==null||(d.k!=='pw'&&!n))delete S.cfg[d.k];else S.cfg[d.k]=d.k==='pct'?Math.min(10,n):d.k==='pw'?Math.min(100,n):n;if(d.k==='pw')S.cfg.pwv=1;queue('state/settings',copy(S.cfg))}
 };
@@ -1068,12 +1110,14 @@ document.addEventListener('focusin',e=>{if(e.target.matches('.sets input'))setTi
 document.addEventListener('change',e=>{const c=e.target.dataset.c,v=e.target.value;
   if(c==='evar'){cur().entries[open].varId=v||null;changed();render()}
   if(c==='cbool'){S.cfg[e.target.dataset.k]=e.target.checked?1:0;queue('state/settings',copy(S.cfg));if(T.end){saveT();plan()}}
+  if(c==='hn'){V.nm=v;shown=40;render()}
   if(c==='xva'){V.va=v;render()}
   if(c==='xmus'){const x=S.ex[V.id],[m,...b]=[0,1,2].map(i=>$('#xm'+i).value);if(m)x.muscle=m;x.sec=[...new Set(b)].filter(k=>k&&k!==x.muscle);put('ex',x);render()}});
 
 /* ---------- Start ---------- */
 const start=s=>{if(s?.V){V=s.V;edit=s.edit;open=s.open}if(!S.active&&s?.active)S.active=s.active;render();connect()};
-start({});heard();setTimeout(linkIn,1200);
+start({});heard();setTimeout(linkIn,1200);setTimeout(getReady,2500);
+document.addEventListener('visibilitychange',()=>{if(!document.hidden)getReady()});
 if('serviceWorker'in navigator)navigator.serviceWorker.register('sw.js').catch(()=>{});
 }
 </script>

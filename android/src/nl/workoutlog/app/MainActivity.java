@@ -42,7 +42,7 @@ public class MainActivity extends Activity {
     @Override protected void onCreate(Bundle state) {
         super.onCreate(state);
         readLink(getIntent());
-        TimerService.onCancel = new Runnable() {
+        TimerService.onChange = new Runnable() {
             @Override public void run() { js("window.timerGestopt&&timerGestopt()"); }
         };
         build();
@@ -134,7 +134,7 @@ public class MainActivity extends Activity {
     }
 
     @Override protected void onDestroy() {
-        TimerService.onCancel = null;
+        TimerService.onChange = null;
         web.destroy();
         super.onDestroy();
     }
@@ -143,9 +143,9 @@ public class MainActivity extends Activity {
     class Bridge {
         @JavascriptInterface public int version() { return 1; }
 
-        @JavascriptInterface public void start(double end, boolean sound, boolean duck) {
+        @JavascriptInterface public void start(double end, boolean sound, boolean duck, String next) {
             askNotify();
-            try { TimerService.start(MainActivity.this, (long) end, sound, duck); }
+            try { TimerService.start(MainActivity.this, (long) end, sound, duck, next); }
             catch (RuntimeException e) { TimerService.end = 0; Log.w(TimerService.TAG, "starten lukt niet", e); }
         }
 

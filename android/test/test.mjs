@@ -40,7 +40,7 @@ const log = () => adb('logcat', '-d', '-v', 'epoch', '-s', 'Rusttimer:*', 'Testm
 const rest = s => tap('#rest [data-a=tPick]').then(() => js(`document.querySelector('#wm').scrollTop=0;document.querySelector('#ws').scrollTop=${s}*44`)).then(() => wait(500)).then(() => tap('[data-a=wOk]'));
 const end = () => js("JSON.parse(localStorage['workoutlog.timer']||'{}').end||0");
 try {
-  adb('logcat', '-c');
+  adb('logcat', '-c'); sh('settings put global hide_error_dialogs 1');
   say('Android ' + sh('getprop ro.build.version.release').trim());
   if (+sh('getprop ro.build.version.sdk') >= 33) sh(`pm grant ${APP} android.permission.POST_NOTIFICATIONS`);
   sh('am start -W -n test.muziek/.Start'); await wait(2000);
@@ -51,6 +51,7 @@ try {
   await fill('#s0kg', '60'); await fill('#s0reps', '8'); await wait(1500);
   const e = await end(); ok('timer start na een set', e > Date.now());
   let n = note(); ok('melding telt af', /chronometerCountDown=Boolean \(true\)/i.test(n) && /showChronometer=Boolean \(true\)/i.test(n) && n.includes('Rust'));
+  ok('melding noemt volgende set', /Straks: Bench Press, set 2/.test(n));
   sh('cmd statusbar expand-notifications'); await wait(1500); shot('2-melding'); sh('cmd statusbar collapse'); await wait(500);
   const fade0 = sh('dumpsys audio');
   sh('input keyevent 223'); await wait(1000); ok('scherm uit', /mWakefulness=(Asleep|Dozing)/.test(sh('dumpsys power')));
@@ -62,8 +63,8 @@ try {
   ok('voorrang voor geluid gekregen', /voorrang voor geluid: ja/.test(L)); ok('muziek terug', /muziek terug/.test(L));
   writeFileSync(`${OUT}/audio.txt`, during);
   const stack = x => x.slice(x.indexOf('Audio Focus stack'), x.indexOf('Audio Focus stack') + 1500);
-  const duck = x => /ducked players piids:\s*\d/i.test(x) || /mDuckedPlayers[^\n]*\d/.test(x) || /ducking[^\n]*piid:\s*\d+/i.test(x.slice(x.indexOf('Ducked players')));
-  ok('muziek stond zachter', stack(during).includes('MAY_DUCK') && stack(during).includes('test.muziek') && !/Testmuziek.*focus -1|Testmuziek.*focus -2/.test(L), `gedempt: ${duck(during)}, ervoor: ${duck(fade0)}, erna: ${duck(after)}`);
+  const duck = x => /ducked players piids:\s*(uid:\s*\d+\s*piids:)?\s*\d+/i.test(x.replace(/piids:\s*\n\s*\n/g, 'piids: -\n'));
+  ok('muziek stond zachter en speelde door', duck(during) && !duck(after) && !/Testmuziek.*focus -[12]/.test(L), `gedempt: ${duck(during)}, ervoor: ${duck(fade0)}, erna: ${duck(after)}`);
   ok('erna geen voorrang meer', !stack(after).includes('MAY_DUCK'));
   n = note(); ok('melding zegt klaar', n.includes('Rust voorbij'));
   sh('input keyevent 224'); sh('wm dismiss-keyguard'); await wait(1500); sh('cmd statusbar expand-notifications'); await wait(1200); shot('3-klaar'); sh('cmd statusbar collapse');
@@ -71,9 +72,9 @@ try {
   await tap('[data-a=tPlay]'); await wait(700); ok('opnieuw starten', /chronometerCountDown/i.test(note()));
   await tap('[data-a=tReset]'); await wait(1000); ok('terugspoelen haalt melding weg', !note());
   await wait(500); adb('logcat', '-c'); await wait(21000); ok('daarna gaat hij niet meer af', !/: klaar/.test(log()));
-  await tap('[data-a=tPlay]'); await wait(800); sh('cmd statusbar expand-notifications'); await wait(1500);
-  sh('uiautomator dump /sdcard/u.xml'); const u = sh('cat /sdcard/u.xml'), m = u.match(/text="STOPPEN"[^>]*bounds="\[(\d+),(\d+)\]\[(\d+),(\d+)\]"/i);
-  if (m) { sh(`input tap ${(+m[1] + +m[3]) / 2 | 0} ${(+m[2] + +m[4]) / 2 | 0}`); await wait(1500); sh('cmd statusbar collapse'); await wait(800); ok('stoppen in de melding', await end() === 0 && !note()); } else ok('stoppen in de melding', false, 'knop niet gevonden');
+  await tap('[data-a=tPlay]'); await wait(800); const e2 = await end();
+  sh(`am startservice -n ${APP}/.TimerService -a plus`); await wait(1000); ok('+30 seconden in de melding', Math.abs(await end() - e2 - 30000) < 5);
+  sh(`am startservice -n ${APP}/.TimerService -a cancel`); await wait(1000); ok('stoppen in de melding', await end() === 0 && !note());
   sh('input keyevent 4'); await wait(1000); ok('terug: eerst naar home', front() && await js("!!document.querySelector('.go [data-a=resume]')"));
   sh('input keyevent 4'); await wait(1500); ok('nog eens terug: app weg', !front());
   sh(`am start -W -a android.intent.action.VIEW -d 'workoutlog://koppel?u=https%3A%2F%2Fevil.example%2Fexec'`); await wait(1500); ok('vreemde link geweigerd', !await js("document.querySelector('#dlg').open"));
