@@ -20,6 +20,9 @@ function doPost(e) {
     if (m.action === 'load') {
       return answer({ ok: true, historie: newest('workout-app-historie'), overzetten: newest('workout-app-overzetten'), backup: newest('workout-app-backup') });
     }
+    if (m.action === 'stand') {
+      return answer({ ok: true, backup: newest('workout-app-backup') });
+    }
     if (m.action === 'save') {
       JSON.parse(m.backup);
       const dir = folder(APP), old = find(dir, 'workout-app-backup.json');

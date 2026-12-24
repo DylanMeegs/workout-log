@@ -218,7 +218,7 @@ let stopKeep=false;
 const keep=()=>{if(stopKeep)return;try{localStorage.setItem(KEY,JSON.stringify(S));localOk=true}catch{localOk=false}};
 const queue=(path,data)=>{if(!/^state\/(active|dash)$/.test(path))dirty();S.out[path]={d:data,t:uid()};keep();clearTimeout(timer);timer=setTimeout(flush,700);status()};
 const put=(k,o)=>{IX=null;S[k][o.id]=o;queue(COL[k]+'/'+o.id,copy(o))};
-const del=(k,id)=>{IX=null;if(k==='wo'&&AR[id])return put(k,{id,gone:true});delete S[k][id];queue(COL[k]+'/'+id,null)};
+const del=(k,id)=>{IX=null;if(k==='wo')return put(k,{id,gone:true});delete S[k][id];queue(COL[k]+'/'+id,null)};
 const saveActive=()=>queue('state/active',S.active?copy(S.active):null);
 const cfg=()=>({...DEF,...S.cfg});
 async function flush(){
@@ -295,7 +295,7 @@ const saveLink=o=>{LINK=o;localStorage.setItem(LK,JSON.stringify(o))};
 let sending=false,dashErr='',sent=false,sendT=0,remoteCopy=null;
 const saveDash=o=>{S.dash=o;queue('state/dash',copy(o))};
 let edits=0;
-const later=ms=>{clearTimeout(sendT);if(LINK.url&&!moved)sendT=setTimeout(()=>{if(navigator.onLine)toDash()},ms)};
+const later=ms=>{clearTimeout(sendT);if(LINK.url)sendT=setTimeout(()=>{if(navigator.onLine)toDash()},ms)};
 const dirty=()=>{edits++;sent=false;if(!S.dash.dirty)saveDash({...S.dash,dirty:true});later(20000)};
 const p2=n=>String(n).padStart(2,'0');
 function rowsOf(w){
@@ -337,17 +337,52 @@ async function backup(slim){
   delete docs['state/dash'];
   return JSON.stringify({app:FMT,v:1,at:new Date().toISOString(),docs});
 }
+/* Meerdere toestellen of apps op één koppeling: haal voor elke back-up eerst op wat er in Drive bij is gekomen.
+   BASE onthoudt per document hoe het bij de laatste back-up was. Wat hier niet veranderde en daar wel, wordt overgenomen.
+   Veranderde het op beide plekken, dan wint dit toestel. Wat in Drive ontbreekt, wordt hier nooit verwijderd. */
+const BK='workoutlog.base',FORCE='"alles"';
+const hash=o=>{const t=JSON.stringify(sorted(o));let a=0xdeadbeef,b=0x41c6ce57;for(let i=0;i<t.length;i++){const c=t.charCodeAt(i);a=Math.imul(a^c,2654435761);b=Math.imul(b^c,1597334677)}return((b>>>0).toString(36)+(a>>>0).toString(36))};
+const shared=p=>/^(exercises|routines|workouts)\/|^state\/settings$/.test(p);
+const setBase=docs=>{try{localStorage.setItem(BK,JSON.stringify(Object.fromEntries(Object.keys(docs).filter(shared).map(p=>[p,hash(docs[p])]))))}catch{localStorage.removeItem(BK)}};
+async function pull(){
+  if(localStorage.getItem(BK)===FORCE)return true;
+  const empty=isEmpty();let o;
+  try{if(empty)throw{code:'script'};o=await ask2({action:'stand'})}catch(e){if(e?.code!=='script')throw e;o=await ask2({action:'load'})}
+  let docs;try{docs=readCopy([empty&&o.historie,o.backup||o.overzetten])}catch(e){if(!(e instanceof SyntaxError))throw e;docs={}}
+  if(empty&&isEmpty()&&Object.keys(docs).length){setBase(docs);await restore(docs);return false}
+  let base={},n=0;try{base=JSON.parse(localStorage.getItem(BK)||'{}')||{}}catch{}
+  const K={exercises:'ex',routines:'ro',workouts:'wo'};
+  for(const p in docs){
+    if(!shared(p))continue;
+    const[c,id]=p.split('/'),k=K[c],mine=k?S[k][id]:Object.keys(S.cfg).length?S.cfg:null,d=docs[p],h=hash(d);
+    if(base[p]===h||(mine&&(hash(mine)===h||base[p]!==hash(mine))))continue;
+    if(k)put(k,copy(d));else{S.cfg=copy(d);queue(p,copy(d))}
+    n++;
+  }
+  if(n)soft();
+  return true;
+}
+/* Bij het openen: kijk of een ander toestel iets heeft toegevoegd. */
+const PK='workoutlog.pulled';
+async function look(){
+  if(!LINK.url||sending||!db||!arOk||!navigator.onLine||+localStorage.getItem(PK)>Date.now()-432e5)return;
+  sending=true;try{await pull();localStorage.setItem(PK,Date.now())}catch{}
+  sending=false;
+}
 async function toDash(){
   if(sending||!LINK.url)return;
   sending=true;dashErr='';sent=false;clearTimeout(sendT);showDash();
   try{
     if(!db||!arOk)throw{code:'wait'};
+    if(!await pull())return;
+    clearTimeout(sendT);
     for(let i=0;i<30&&Object.keys(S.out).some(p=>p!=='state/dash');i++){await flush();await new Promise(r=>setTimeout(r,100))}
     if(Object.keys(S.out).some(p=>p!=='state/dash'))throw{code:'wait'};
     const base=(await listDocs('csv')).map(d=>d.data()).sort((a,b)=>a.n-b.n);
     if(Object.keys(AR).length&&base.length!==(base[0]?.of||0))throw{code:'wait'};
-    const mark=edits;
-    await ask2({action:'save',backup:await backup(LINK.hist),csv:all().length?csv(base.map(d=>d.text)):''});
+    const mark=edits,b=await backup(LINK.hist);
+    await ask2({action:'save',backup:b,csv:all().length?csv(base.map(d=>d.text)):''});
+    setBase(JSON.parse(b).docs);localStorage.setItem(PK,Date.now());
     sent=true;saveDash({at:new Date().toISOString(),dirty:edits!==mark});
   }catch(e){dashErr=DASHERR[e?.code]||('Versturen lukte niet. '+(e?.message||'')).trim()}
   sending=false;showDash();
@@ -391,7 +426,7 @@ const readyBox=()=>{const d=readyNow();if(!d)return'';const[a,b]=SCEN[d.scenario
 const APPV=1,APK='app/workout-log.apk',MK='workoutlog.moved';
 let moved=false;try{moved=!!localStorage.getItem(MK)}catch{}
 const setMoved=v=>{moved=v;try{v?localStorage.setItem(MK,'1'):localStorage.removeItem(MK)}catch{}};
-const moveBox=()=>N&&N.version()<APPV?`<div class="dash"><span>Er is een nieuwe versie van de Android-app. Je gegevens blijven staan.</span><a class="btn" href="${new URL(APK,location)}">Downloaden</a></div>`:!ANDROID?'':moved?'<div class="dash"><span>Je gebruikt nu de Android-app. Log hier niet meer: deze versie maakt geen back-ups.</span><button data-a="mBack">Toch hier</button></div>':'<div class="dash"><span>Er is een Android-app, met de rusttimer in je meldingen.</span><button data-a="move">Overstappen</button></div>';
+const moveBox=()=>N&&N.version()<APPV?`<div class="dash"><span>Er is een nieuwe versie van de Android-app. Je gegevens blijven staan.</span><a class="btn" href="${new URL(APK,location)}">Downloaden</a></div>`:!ANDROID?'':moved?'<div class="dash"><span>Je gebruikt nu de Android-app. Log voortaan daar.</span><button data-a="mBack">Toch hier</button></div>':'<div class="dash"><span>Er is een Android-app, met de rusttimer in je meldingen.</span><button data-a="move">Overstappen</button></div>';
 function moveSheet(){
   if(S.active?.entries.length)return sheet('<h3>Rond eerst je training af</h3><p>Een lopende training gaat niet mee. Rond hem af en stap daarna over.</p><button class="wide" data-a="shut">Sluiten</button>');
   sheet(`<h3>Overstappen naar de Android-app</h3><ol class="steps"><li>Download en installeer de app.<br><a class="btn" href="${APK}" download>App downloaden</a></li><li>Zet je gegevens klaar en open de app.<br><button data-a="moveGo" style="margin-top:6px">Gegevens overzetten</button></li></ol><p class="soft sm" id="mmsg"></p><button class="wide" data-a="shut">Sluiten</button>`);
@@ -408,7 +443,10 @@ async function moveGo(){
 /* In de Android-app: doorgegeven koppeling, altijd eerst bevestigen. */
 function linkIn(){
   const u=N?.link();if(!u)return;
-  if(LINK.url)return sheet('<h3>De app is al gekoppeld</h3><p>Er is niets veranderd.</p><button class="wide" data-a="shut">Sluiten</button>');
+  if(LINK.url){
+    if(LINK.url!==u)return sheet('<h3>De app is al gekoppeld</h3><p>Er is niets veranderd.</p><button class="wide" data-a="shut">Sluiten</button>');
+    sheet('<h3>De app is al gekoppeld</h3><p>Trainingen die er in je back-up bij zijn gekomen, worden nu opgehaald.</p><button class="wide" data-a="shut">Sluiten</button>');return toDash();
+  }
   ask('Je gegevens hierheen halen?','Overzetten',()=>{go('settings');$('#lurl').value=u;$('#lurl').scrollIntoView({block:'center'});link()},'De app koppelt aan je Google Drive en haalt daar je trainingen op. Doe dit alleen als je net in de web-app op Overzetten hebt getikt.');
 }
 window.koppelBinnen=linkIn;
@@ -420,9 +458,9 @@ async function link(){
     const o=await ask2({action:'load'},url),docs=readCopy([o.historie,o.backup||o.overzetten]),n=countOf(docs);
     saveLink({url,hist:!!o.historie});
     if(!Object.keys(docs).length){render();return toDash()}
-    if(isEmpty()){say('Je trainingen worden teruggezet…');return restore(docs)}
+    if(isEmpty()){say('Je trainingen worden teruggezet…');setBase(docs);return restore(docs)}
     remoteCopy=docs;
-    sheet(`<h3>Er staat al een back-up in Drive</h3><p>Daarin staan ${n} trainingen. Op dit toestel staan er ${all().length}.</p><button class="pri wide" data-a="useRemote">Back-up terugzetten</button><button class="wide" data-a="useLocal">Houd wat op dit toestel staat</button>`);
+    sheet(`<h3>Er staat al een back-up in Drive</h3><p>Daarin staan ${n} trainingen. Op dit toestel staan er ${all().length}.</p><button class="pri wide" data-a="useLocal">Samenvoegen</button><button class="wide" data-a="useRemote">Alleen de back-up gebruiken</button>`);
   }catch(e){say(DASHERR[e?.code]||e?.message||'Koppelen lukte niet.')}
 }
 const dashText=()=>sending?'Back-up naar Google Drive sturen…':dashErr||(!LINK.url?'Je trainingen staan alleen op dit toestel.':S.dash.dirty?'Je laatste wijzigingen worden zo verstuurd.':S.dash.at?`Back-up gemaakt op ${day(S.dash.at,{day:'numeric',month:'short',hour:'2-digit',minute:'2-digit'})}.`:'Nog geen back-up gemaakt.');
@@ -1099,13 +1137,13 @@ cancelEdit:()=>leaveEdit(()=>go('detail',{id:V.id,back:V.back})),
 saveEdit:()=>{const o=clean(edit);if(!o.entries.length)return A.wremove();put('wo',o);go('detail',{id:o.id,back:V.back})},
 wremove:()=>ask('Training verwijderen?','Verwijderen',()=>{del('wo',edit.id);go('history')},'Dit kan niet ongedaan worden gemaakt.'),
 xoff:()=>{const x=S.ex[V.id];if(x.off)delete x.off;else x.off=true;put('ex',x);render()},toDash:()=>toDash(),link:()=>link(),
-useRemote:()=>{const d=remoteCopy;shut();restore(d)},useLocal:()=>{shut();render();toDash()},
-tyYes:()=>fixTypo(true),tyNo:()=>fixTypo(false),nSet:()=>N.openSettings(),readyTry:async()=>{ready={};await getReady();render()},move:()=>moveSheet(),moveGo:()=>moveGo(),moveDone:()=>{setMoved(true);setTimeout(()=>{shut();render()},400)},mBack:()=>{setMoved(false);render();if(S.dash.dirty)later(3000)},
+useRemote:()=>{const d=remoteCopy;shut();setBase(d);restore(d)},useLocal:()=>{localStorage.removeItem(BK);shut();render();toDash()},
+tyYes:()=>fixTypo(true),tyNo:()=>fixTypo(false),nSet:()=>N.openSettings(),readyTry:async()=>{ready={};await getReady();render()},move:()=>moveSheet(),moveGo:()=>moveGo(),moveDone:()=>{setMoved(true);setTimeout(()=>{shut();render()},400)},mBack:()=>{setMoved(false);render()},
 unlink:()=>ask('Ontkoppelen van Google Drive?','Ontkoppelen',()=>{saveLink({});sent=false;dashErr='';render()},'Je trainingen blijven op dit toestel en in Drive staan. Er komen geen nieuwe back-ups meer bij.'),
 copyCode:async()=>{const b=$('[data-a=copyCode]');try{await navigator.clipboard.writeText(await(await fetch('koppeling.gs')).text());b.textContent='Gekopieerd'}catch{b.textContent='Kopiëren lukte niet'}},
 install:async()=>{const p=inst;inst=null;await p?.prompt();render()},
 saveFile:async()=>{await flush();if(N)return N.save(`workout-back-up-${ymd(new Date())}.json`,await backup(false));const a=document.createElement('a');a.href=URL.createObjectURL(new Blob([await backup(false)],{type:'application/json'}));a.download=`workout-back-up-${ymd(new Date())}.json`;a.click();setTimeout(()=>URL.revokeObjectURL(a.href),6e4)},
-openFile:()=>{const i=document.createElement('input');i.type='file';i.accept='.json,application/json';i.onchange=async()=>{try{const d=readCopy([await i.files[0].text()]),n=countOf(d);ask('Dit bestand terugzetten?','Terugzetten',()=>restore(d),`Er staan ${n} trainingen in. Alles op dit toestel wordt erdoor vervangen.`)}catch(e){sheet(`<h3>Terugzetten lukt niet</h3><p>${esc(e?.message&&!(e instanceof Error)?e.message:'Dit bestand is niet te lezen.')}</p><button class="wide" data-a="shut">Sluiten</button>`)}};i.click()},
+openFile:()=>{const i=document.createElement('input');i.type='file';i.accept='.json,application/json';i.onchange=async()=>{try{const d=readCopy([await i.files[0].text()]),n=countOf(d);ask('Dit bestand terugzetten?','Terugzetten',()=>{localStorage.setItem(BK,FORCE);restore(d)},`Er staan ${n} trainingen in. Alles op dit toestel wordt erdoor vervangen.`)}catch(e){sheet(`<h3>Terugzetten lukt niet</h3><p>${esc(e?.message&&!(e instanceof Error)?e.message:'Dit bestand is niet te lezen.')}</p><button class="wide" data-a="shut">Sluiten</button>`)}};i.click()},
 xremove:()=>ask('Oefening verwijderen?','Verwijderen',()=>{const id=V.id;Object.values(S.ro).forEach(r=>{if(r.items.some(i=>i.exId===id)){r.items=r.items.filter(i=>i.exId!==id);put('ro',r)}});del('ex',id);go('exercises')},'Hij verdwijnt ook uit je routines. Oude trainingen blijven bewaard.')
 };
 const drop=()=>{tStop(null);dead.add(S.active.id);S.active=null;saveActive();go('home')};
@@ -1136,7 +1174,7 @@ document.addEventListener('change',e=>{const c=e.target.dataset.c,v=e.target.val
 
 /* ---------- Start ---------- */
 const start=s=>{if(s?.V){V=s.V;edit=s.edit;open=s.open}if(!S.active&&s?.active)S.active=s.active;render();connect()};
-start({});heard();setTimeout(linkIn,1200);setTimeout(getReady,2500);
+start({});heard();setTimeout(linkIn,1200);setTimeout(getReady,2500);setTimeout(look,6000);
 document.addEventListener('visibilitychange',()=>{if(!document.hidden)getReady()});
 if('serviceWorker'in navigator)navigator.serviceWorker.register('sw.js').catch(()=>{});
 }
