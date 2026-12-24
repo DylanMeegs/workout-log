@@ -44,7 +44,8 @@ const until = async f => { for (let i = 0; i < 20; i++) { if (await f()) return 
 const back = async () => {
   await js('document.activeElement.blur()'); await wait(700);
   const hung = sh('dumpsys window windows').match(/Application Not Responding: ([\w.]+)/)?.[1]; if (hung && hung !== APP) { sh(`am force-stop ${hung}`); await wait(1500); }
-  sh('input keyevent 4');
+  sh('input keyevent 4'); await wait(1500);
+  say('     na terug: ' + (front() ? 'app vooraan' : 'app weg') + ', ' + await js("JSON.stringify([history.length,history.state,document.querySelector('#dlg').open,document.querySelector('#view').innerText.slice(0,30)])") + ' ' + (sh('dumpsys window').match(/mCurrentFocus=.*/) || ''));
 };
 try {
   adb('logcat', '-c'); sh('settings put global hide_error_dialogs 1');
