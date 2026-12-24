@@ -123,6 +123,7 @@ label>*{margin-top:4px;color:var(--ink)}
 .tools{display:flex;flex-wrap:wrap;gap:8px}
 .stepper{display:flex;align-items:center;gap:2px}.stepper b{min-width:54px;text-align:center}
 .stepper button{width:44px;padding:0}
+.wd{display:grid;grid-template-columns:repeat(7,1fr);gap:4px;margin-top:4px}.wd button{padding:0}
 .two{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:12px;align-items:end}
 dialog{border:0;border-radius:14px 14px 0 0;width:100%;max-width:720px;max-height:86dvh;margin:auto auto 0;padding:20px 16px calc(20px + env(safe-area-inset-bottom,0px));background:var(--bg);color:var(--ink);overflow-y:auto}
 dialog::backdrop{background:#000a}
@@ -270,6 +271,8 @@ async function connect(){
   if(!db){clearTimeout(t);dbState='none';status();return}
   const bad=()=>{dbState='none';status()};
   for(const k in COL)db.collection(COL[k]).onSnapshot(s=>remote(k,s),bad);
+  /* Geraden trainingsdagen één keer vastleggen, zodat ze niet verschuiven als je een keer op een andere dag traint. */
+  setTimeout(()=>{if(dbState==='ok'&&!routines().some(r=>r.days)){const o=guessDays();if(Object.keys(o).length){saveDays(o);later(4000)}}},1000);
   db.collection('archive').onSnapshot(remoteArchive,bad);
   db.collection('state').onSnapshot(remoteState,bad);
   flush();
@@ -646,12 +649,49 @@ const go=(v,x={})=>{V={v,...x};render();scrollTo(0,0)};
 const TABS=[['home','Home'],['routines','Routines'],['history','Historie'],['exercises','Oefeningen']];
 const bar='<svg viewBox="0 0 360 92" aria-hidden="true"><path d="M0 46H360" stroke="#fff" stroke-width="7"/><path d="M96 46H264" stroke="#0b2f6b" stroke-width="7"/>'+[[34,14,64,'#ffd02e'],[51,16,80,'#c8201f'],[70,18,88,'#141414']].map(([x,w,h,c])=>[x,360-x-w].map(X=>`<rect x="${X}" y="${46-h/2}" width="${w}" height="${h}" rx="4" fill="${c}"/><rect x="${X+2}" y="${46-h/2+4}" width="3" height="${h-8}" rx="1.5" fill="#fff" opacity=".35"/>`).join('')).join('')+'<rect x="90" y="36" width="8" height="20" rx="2" fill="#fff"/><rect x="262" y="36" width="8" height="20" rx="2" fill="#fff"/></svg>';
 const routines=()=>Object.values(S.ro).sort((a,b)=>a.name.localeCompare(b.name,'nl'));
-const lastOf=id=>all().find(w=>w.routineId===id);
+const lastOf=id=>all().find(w=>w.routineId?w.routineId===id:w.name===S.ro[id]?.name);
+/* Welk deel van de sets in een routine is voor hoofdspieren die in training w al aan de beurt waren? */
+function overlap(r,w){
+  const m=new Set(w.entries.filter(e=>work(e).length).map(e=>(S.ex[e.exId]||e).muscle));let n=0,k=0;
+  for(const i of r.items){n+=i.sets;if(m.has(exOf(i.exId).muscle))k+=i.sets}
+  return n?k/n:0;
+}
+/* Vaste trainingsdagen per routine: 1 = maandag tot 7 = zondag. Zolang er niets is ingesteld, komen ze uit de laatste 6 weken:
+   de dag waarop je een routine het vaakst deed. */
+const WD=['ma','di','wo','do','vr','za','zo'],isoDay=d=>d.getDay()||7,noon=(d,n=0)=>new Date(d.getFullYear(),d.getMonth(),d.getDate()+n,12);
+function guessDays(){
+  const o={},lim=since(42),ws=all().filter(w=>+new Date(w.start)>lim);
+  if(ws.length>=10)for(const r of routines()){const c={};for(const w of ws)if(w.routineId===r.id){const d=isoDay(new Date(w.start));c[d]=(c[d]||0)+1}const b=Object.entries(c).sort((a,b)=>b[1]-a[1])[0];if(b&&b[1]>1)o[r.id]=[+b[0]]}
+  return o;
+}
+const daysOf=()=>routines().some(r=>r.days)?Object.fromEntries(routines().map(r=>[r.id,r.days||[]])):guessDays();
+const saveDays=o=>routines().forEach(r=>{r.days=o[r.id]||[];put('ro',r)});
+/* Volgende training. Het health dashboard gebruikt dezelfde regel:
+   1. de routine van die dag, als je hem deze week nog niet deed;
+   2. anders een routine van eerder deze week die je nog moet inhalen;
+   3. op een rustdag zonder iets in te halen: kijk naar de dag erna;
+   4. anders de routine die het langst geleden is.
+   Nooit dezelfde als de vorige keer, en de dag erna ook niet een die voor de helft of meer hetzelfde traint. */
+function nextRoutine(){
+  const w=all()[0],l=routines().filter(r=>r.items.length),plan=daysOf(),has=l.some(r=>plan[r.id]?.length),now=noon(new Date()),lastD=w&&noon(new Date(w.start));
+  const first=lastD&&+lastD>=+now?noon(lastD,1):now,old=x=>[...x].sort((a,b)=>(lastOf(a.id)?.start||'').localeCompare(lastOf(b.id)?.start||''));
+  if(!l.length)return null;
+  for(let n=0;n<8;n++){
+    const d=noon(first,n),k=isoDay(d),mon=noon(d,1-k),near=lastD&&Math.round((d-lastD)/DAY)<2;
+    const ok=r=>!w||(w.routineId!==r.id&&!(near&&overlap(r,w)>=.5)),open=r=>ok(r)&&!(lastOf(r.id)&&noon(new Date(lastOf(r.id).start))>=mon);
+    const on=x=>old(l.filter(r=>(plan[r.id]||[]).includes(x)));
+    let r=on(k).find(open);
+    for(let x=1;x<k&&!r;x++)r=on(x).find(open);
+    if(!r&&(!has||on(k).length))r=old(l.filter(ok))[0]||old(l)[0];
+    if(r)return{r,d};
+  }
+  return{r:old(l)[0],d:first};
+}
 const top=(t,b='',back='')=>`<header class="top">${back?`<button data-a="${back}">Terug</button>`:''}<h1>${t}</h1>${b}</header>`;
 
 const VIEWS={
 home(){
-  const ws=all(),w=ws[0],ro=routines(),next=ro.filter(r=>r.items.length).sort((a,b)=>(lastOf(a.id)?.start||'').localeCompare(lastOf(b.id)?.start||''))[0];
+  const ws=all(),w=ws[0],ro=routines(),nx=nextRoutine(),next=nx?.r;
   let h='';
   if(!w)h=`<section class="hero"><p>Mijn workout log</p><h1>${ro.length?'Klaar voor je eerste training':'Begin met je eerste routine'}</h1>${bar}${ro.length?'':'<button class="wide" data-a="newRoutine">Routine maken</button>'}</section>`;
   else{
@@ -660,6 +700,7 @@ home(){
     (v.known.length?`<dl class="dv">${v.rows.map(r=>`<dt>${esc(nameOf(r.e))}</dt>`+(r.d==null?`<dd></dd><dd class="n">${r.p?'n.v.t.':'nieuw'}</dd>`:`<dd><div class="t"><i class="${r.d<0?'n':''}" style="width:${Math.abs(r.d)/mx*96}%"></i></div></dd><dd class="n">${cls(r.d)==='flat'&&r.x?(r.x>0?'+':'−')+Math.abs(r.x)+' part.':pct(r.d)}</dd>`)).join('')}</dl>`:'<p>De volgende keer zie je hier per oefening of je vooruitging.</p>')+'</section>';
   }
   h+='<div class="go">'+(S.active?.entries.length?`<button class="pri" data-a="resume">Verder met ${esc(S.active.name)}</button>`:next?`<button class="pri" data-a="start" data-id="${next.id}">Start ${esc(next.name)}</button><button data-a="tab" data-id="routines">Andere</button>`:w||ro.length?'<button class="pri" data-a="tab" data-id="routines">Training kiezen</button>':'<button data-a="startEmpty">Of start een lege training</button>')+'</div>';
+  if(next&&w&&!S.active?.entries.length){const n=Math.round((nx.d-noon(new Date()))/DAY);h+=`<p class="soft sm" style="margin-top:8px">Volgende training: ${esc(next.name)}, ${n<1?'vandaag':n===1?'morgen':day(nx.d,{weekday:'long',day:'numeric',month:'long'})}.</p>`}
   h+=instBox()+dashBox(false);
   if(isEmpty()&&!LINK.url)h+='<div class="dash"><span>Heb je al trainingen in Google Drive staan?</span><button data-a="settings">Koppelen</button></div>';
   if(w){
@@ -682,6 +723,7 @@ routine(){
   return top('Routine','',"backRoutines")+`<div class="stack"><label>Naam<input id="rname" data-i="rname" value="${esc(r.name)}" placeholder="Bijvoorbeeld Push" autocomplete="off"></label>
   <ul class="list">${r.items.map((it,i)=>`<li style="padding:12px 0"><h3>${esc(exOf(it.exId).name)}</h3><div class="row" style="flex-wrap:wrap;margin-top:6px"><div class="stepper g"><button data-a="rsets" data-n="${i}" data-d="-1" aria-label="Set minder" ${it.sets<2?'disabled':''}>−</button><b>${it.sets} ${it.sets===1?'set':'sets'}</b><button data-a="rsets" data-n="${i}" data-d="1" aria-label="Set meer">+</button></div><button data-a="rmove" data-n="${i}" data-d="-1" aria-label="Omhoog" ${i?'':'disabled'}>↑</button><button data-a="rmove" data-n="${i}" data-d="1" aria-label="Omlaag" ${i<r.items.length-1?'':'disabled'}>↓</button><button data-a="rdel" data-n="${i}">Weg</button></div></li>`).join('')}</ul>
   <button class="wide" data-a="pick" data-for="routine">+ Oefening toevoegen</button>
+  <div><p class="soft sm" style="font-weight:500">Vaste trainingsdagen</p><div class="wd">${WD.map((n,i)=>{const on=(daysOf()[r.id]||[]).includes(i+1);return`<button data-a="rday" data-n="${i+1}" class="${on?'pri':''}" aria-pressed="${on}" aria-label="${['maandag','dinsdag','woensdag','donderdag','vrijdag','zaterdag','zondag'][i]}">${n}</button>`}).join('')}</div></div>
   <button class="pri wide" data-a="start" data-id="${r.id}" ${r.items.length?'':'disabled'}>Start deze routine</button>
   <div class="tools"><button data-a="rcopy">Kopie maken</button><button class="warn" data-a="rremove">Routine verwijderen</button></div></div>`;
 },
@@ -725,7 +767,7 @@ settings(){
   <h2>Rusttimer</h2><button class="wide" data-a="tPick">Rusttijd: ${mmss(c.rest)}</button><label class="chk"><input type="checkbox" data-c="cbool" data-k="auto" ${c.auto?'checked':''}>Start vanzelf als een set klaar is</label><label class="chk"><input type="checkbox" data-c="cbool" data-k="snd" ${c.snd?'checked':''}>Geluid als de rust voorbij is</label>
   <h2>Back-up en health dashboard</h2>${dashBox(true)}${LINK.url?`<p class="soft sm" style="margin-top:8px">Na elke training en wijziging gaat er een back-up naar de map Workout app in je Google Drive, en een export naar Workout log exports voor je health dashboard.</p><div class="tools" style="margin-top:12px"><button data-a="unlink">Ontkoppelen</button></div>`:`<p style="margin:12px 0">Koppel de app aan je eigen Google Drive. Dat doe je één keer.</p><ol class="steps"><li>Kopieer de code.<br><button data-a="copyCode" style="margin-top:6px">Code kopiëren</button></li><li>Open <a href="https://script.google.com/home/projects/create" target="_blank" rel="noopener" style="color:inherit">een nieuw Google-script</a>, vervang alles door de code en bewaar.</li><li>Kies Implementeren, Nieuwe implementatie, type Web-app. Uitvoeren als: ik. Toegang: iedereen. Geef toestemming.</li><li>Kopieer de link van de web-app en plak hem hier. Deel hem met niemand.</li></ol><label style="margin-top:12px">Link van de web-app<input id="lurl" inputmode="url" autocomplete="off" placeholder="https://script.google.com/macros/s/…/exec"></label><p id="lmsg" class="sm" role="status" style="margin:8px 0"></p><button class="pri wide" data-a="link">Koppelen</button>`}
   <div class="tools" style="margin-top:12px"><button data-a="saveFile">Back-up als bestand</button><button data-a="openFile">Bestand terugzetten</button></div>
-  <h2>Zo werkt het advies</h2><div class="stack"><p>Eerst komen er reps bij, daarna gewicht. Haal je in elke set ${c.hi} volledige reps, dan gaat het gewicht ongeveer ${f(c.pct)}% omhoog, afgerond op stappen van ${f(c.step)} kg. Anders blijft het gewicht staan en probeer je een rep meer.</p><p>De Amerikaanse sportartsenvereniging ACSM adviseert 2 tot 10% erbij zodra je 1 tot 2 reps boven je doel komt. In een studie van 8 weken gaf meer reps doen ongeveer evenveel spiergroei als meer gewicht pakken.</p><p>De trend per spier is de gemiddelde verandering van je beste set per oefening en uitvoering, over 12 weken. In je eigen log kostte elke eerdere set voor dezelfde spier ongeveer 1% kracht. Daar corrigeert de app voor. Een proefje vergelijkt je niveau tijdens de proef met dezelfde tijd ervoor. Vier weken is kort, dus alleen een groot verschil is duidelijk te zien.</p><p>Beter of minder is het gemiddelde verschil per set in geschatte 1RM: gewicht × (1 + reps / 30). Alleen volledige reps tellen daarin mee. Zijn gewicht en reps gelijk, dan zie je of je meer of minder partials deed. Alleen dezelfde uitvoering wordt vergeleken.</p>
+  <h2>Zo werkt het advies</h2><div class="stack"><p>Eerst komen er reps bij, daarna gewicht. Haal je in elke set ${c.hi} volledige reps, dan gaat het gewicht ongeveer ${f(c.pct)}% omhoog, afgerond op stappen van ${f(c.step)} kg. Anders blijft het gewicht staan en probeer je een rep meer.</p><p>De Amerikaanse sportartsenvereniging ACSM adviseert 2 tot 10% erbij zodra je 1 tot 2 reps boven je doel komt. In een studie van 8 weken gaf meer reps doen ongeveer evenveel spiergroei als meer gewicht pakken.</p><p>De volgende training volgt je vaste trainingsdagen, die je per routine instelt. Heb je er deze week een gemist, dan haal je die eerst in. Je krijgt nooit twee keer achter elkaar dezelfde training, en de dag erna ook niet een die voor de helft of meer hetzelfde traint.</p><p>De trend per spier is de gemiddelde verandering van je beste set per oefening en uitvoering, over 12 weken. In je eigen log kostte elke eerdere set voor dezelfde spier ongeveer 1% kracht. Daar corrigeert de app voor. Een proefje vergelijkt je niveau tijdens de proef met dezelfde tijd ervoor. Vier weken is kort, dus alleen een groot verschil is duidelijk te zien.</p><p>Beter of minder is het gemiddelde verschil per set in geschatte 1RM: gewicht × (1 + reps / 30). Alleen volledige reps tellen daarin mee. Zijn gewicht en reps gelijk, dan zie je of je meer of minder partials deed. Alleen dezelfde uitvoering wordt vergeleken.</p>
   <p>Partials aan het einde van een set tellen mee als extra trainingsvolume. Doe je er evenveel als reps, dan telt de set als ${f(1+c.pw/100)} set. In een studie van 10 weken groeide de kuit 9,6% met partials na falen en 6,7% zonder. In een andere studie gaf de helft van de sets, aangevuld met partials, evenveel groei als alle sets zonder. Dat is alleen gemeten bij kuiten van ongetrainde mannen, dus de app telt partials voorzichtig: voor ${f(c.pw)}%.</p><p>Het weekdoel is ${f(c.goal)} tot ${f(c.goalHi)} directe sets per spier, bijvoorbeeld 2 trainingen van 2 tot 4 sets. In een analyse van 67 studies was ongeveer 4 sets per week genoeg voor meetbare spiergroei, waarbij een indirecte set half telt. Tot 10 sets leverde elke set het meeste op. Meer kan nog iets extra geven, maar steeds minder per set.</p>
   <p class="soft sm"><a href="https://sportrxiv.org/index.php/server/preprint/view/460" style="color:inherit">Pelland e.a.</a>, <a href="https://pmc.ncbi.nlm.nih.gov/articles/PMC11847862/" style="color:inherit">Larsen e.a., 2025</a>, <a href="https://ro.ecu.edu.au/ecuworks2022-2026/7935" style="color:inherit">studie met gelijk volume</a>, <a href="https://pubmed.ncbi.nlm.nih.gov/19204579/" style="color:inherit">ACSM, 2009</a> en <a href="https://peerj.com/articles/14142" style="color:inherit">Plotkin e.a., 2022</a></p></div>`;
 }};
@@ -908,7 +950,8 @@ routine:d=>go('routine',{id:d.id}),
 rsets:d=>{const r=S.ro[V.id],i=r.items[d.n];i.sets=Math.max(1,Math.min(12,i.sets+ +d.d));put('ro',r);render()},
 rmove:d=>{const r=S.ro[V.id],i=+d.n,j=i+ +d.d;[r.items[i],r.items[j]]=[r.items[j],r.items[i]];put('ro',r);render()},
 rdel:d=>{const r=S.ro[V.id];r.items.splice(d.n,1);put('ro',r);render()},
-rcopy:()=>{const r=copy(S.ro[V.id]);r.id=uid();r.name+=' kopie';put('ro',r);go('routine',{id:r.id})},
+rday:d=>{const o=daysOf(),l=o[V.id]||[],n=+d.n;o[V.id]=l.includes(n)?l.filter(x=>x!==n):[...l,n].sort();saveDays(o);render()},
+rcopy:()=>{const r=copy(S.ro[V.id]);if(r.days)r.days=[];r.id=uid();r.name+=' kopie';put('ro',r);go('routine',{id:r.id})},
 rremove:()=>ask('Routine verwijderen?','Verwijderen',()=>{del('ro',V.id);go('routines')},'Je oude trainingen blijven bewaard.'),
 pick:d=>{pickFor=d.for;q='';sheet(`<h3>${pickFor==='swap'?'Vervang door':'Kies een oefening'}</h3><input id="q" data-i="q" placeholder="Zoek of typ een nieuwe naam" autocomplete="off" aria-label="Zoek oefening"><div id="picks">${pickList()}</div>`)},
 trNext:()=>{ideaN++;render()},
