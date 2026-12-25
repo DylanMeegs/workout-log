@@ -222,7 +222,8 @@ function remoteArchive(snap){
 try{Object.assign(S,JSON.parse(localStorage.getItem(KEY)||'{}'))}catch{localOk=false}
 let stopKeep=false;
 const keep=()=>{if(stopKeep)return;try{localStorage.setItem(KEY,JSON.stringify(S));localOk=true}catch{localOk=false}};
-const queue=(path,data)=>{if(!/^state\/(active|dash)$/.test(path))dirty();S.out[path]={d:data,t:uid()};keep();clearTimeout(timer);timer=setTimeout(flush,700);status()};
+const EDITED=new Set();// in deze sessie gewijzigd en nog niet in een back-up
+const queue=(path,data)=>{if(!/^state\/(active|dash)$/.test(path)){dirty();EDITED.add(path)}S.out[path]={d:data,t:uid()};keep();clearTimeout(timer);timer=setTimeout(flush,700);status()};
 const put=(k,o)=>{IX=null;S[k][o.id]=o;queue(COL[k]+'/'+o.id,copy(o))};
 const del=(k,id)=>{IX=null;if(k==='wo')return put(k,{id,gone:true});delete S[k][id];queue(COL[k]+'/'+id,null)};
 const saveActive=()=>queue('state/active',S.active?copy(S.active):null);
@@ -349,7 +350,7 @@ async function backup(slim){
 const BK='workoutlog.base',FORCE='"alles"';
 const hash=o=>{const t=JSON.stringify(sorted(o));let a=0xdeadbeef,b=0x41c6ce57;for(let i=0;i<t.length;i++){const c=t.charCodeAt(i);a=Math.imul(a^c,2654435761);b=Math.imul(b^c,1597334677)}return((b>>>0).toString(36)+(a>>>0).toString(36))};
 const shared=p=>/^(exercises|routines|workouts)\/|^state\/settings$/.test(p);
-const setBase=docs=>{try{localStorage.setItem(BK,JSON.stringify(Object.fromEntries(Object.keys(docs).filter(shared).map(p=>[p,hash(docs[p])]))))}catch{localStorage.removeItem(BK)}};
+const setBase=docs=>{EDITED.clear();try{localStorage.setItem(BK,JSON.stringify(Object.fromEntries(Object.keys(docs).filter(shared).map(p=>[p,hash(docs[p])]))))}catch{localStorage.removeItem(BK)}};
 async function pull(){
   if(localStorage.getItem(BK)===FORCE)return true;
   const empty=isEmpty();let o;
@@ -357,23 +358,45 @@ async function pull(){
   seen(o.overzetten);
   let docs;try{docs=readCopy([empty&&o.historie,o.backup||o.overzetten])}catch(e){if(!(e instanceof SyntaxError))throw e;docs={}}
   if(empty&&isEmpty()&&Object.keys(docs).length){setBase(docs);await restore(docs);return false}
-  let base={},n=0;try{base=JSON.parse(localStorage.getItem(BK)||'{}')||{}}catch{}
+  // Zonder BASE is niet te zien wat hier nieuw is. Dan is Drive de baas: dit toestel kan ver achterlopen.
+  let base=null,n=0;try{base=JSON.parse(localStorage.getItem(BK)||'null')}catch{}
+  const fresh=!base,cfg0=copy(S.cfg),took=new Set(),kept=new Set();base=base||{};
   const K={exercises:'ex',routines:'ro',workouts:'wo'};
   for(const p in docs){
     if(!shared(p))continue;
     const[c,id]=p.split('/'),k=K[c],mine=k?S[k][id]:Object.keys(S.cfg).length?S.cfg:null,d=docs[p],h=hash(d);
-    if(base[p]===h||(mine&&(hash(mine)===h||base[p]!==hash(mine))))continue;
+    if(mine&&hash(mine)===h)continue;
+    if(base[p]===h||(mine&&(fresh?EDITED.has(p):base[p]!==hash(mine)))){if(k==='ro')kept.add(id);continue}
+    if(k==='ro')took.add(id);
     if(k)put(k,copy(d));else{S.cfg=copy(d);queue(p,copy(d))}
     n++;
   }
-  // Een ander toestel was verder met het schema: neem dat over, zodat een stap nooit dubbel gebeurt.
-  const rp=docs['state/settings']?.plan,mp=S.cfg.plan;
-  if(rp&&mp&&rp.id===mp.id&&rp.done>mp.done){S.cfg.plan=copy(rp);saveCfg();n++}
+  if(docs['state/settings'])n+=keepRuns(cfg0,docs['state/settings'],took,kept);
   if(n)soft();
   return true;
 }
 /* Bij het openen: kijk of een ander toestel iets heeft toegevoegd. */
 const PK='workoutlog.pulled2';
+/* Een lopend proefje of schema verdwijnt alleen als het ergens echt is gestopt, nooit doordat een toestel achterloopt.
+   Routines die van de achterlopende kant komen, krijgen de aanpassing opnieuw. */
+function keepRuns(mine,theirs,took,kept){
+  let n=0;const over=c=>[...(mine.trs||[]),...(theirs.trs||[])].some(h=>h.start===c.start&&h.ex===c.ex);
+  const a=mine.tr,b=theirs.tr,tr=a||b;
+  if(tr&&!over(tr)&&(!a||!b)){
+    if(!S.cfg.tr){S.cfg.tr=copy(tr);n++}
+    for(const c of tr.ch||[])if(c.d&&(a?took:kept).has(c.ro)){const r=S.ro[c.ro],it=r?.items.find(i=>i.exId===tr.ex);if(it){it.sets=Math.max(1,it.sets+c.d);put('ro',r);n++}}
+  }
+  const z=S.cfg.tr&&(theirs.trs||[]).find(h=>h.start===S.cfg.tr.start&&h.ex===S.cfg.tr.ex);
+  if(z){if(!z.kept)undoTrial({...S.cfg.tr,ch:S.cfg.tr.ch.filter(c=>kept.has(c.ro))});delete S.cfg.tr;S.cfg.trs=[...(S.cfg.trs||[]),copy(z)].slice(-40);n++}
+  const p=mine.plan,q=theirs.plan,ends=x=>mine.planNo===x.id||theirs.planNo===x.id;
+  if(p&&q&&p.id===q.id){const m=p.done>=q.done?p:q;if(S.cfg.plan?.done!==m.done){S.cfg.plan=copy(m);n++}}
+  else if((p||q)&&!(p&&q)&&!ends(p||q)){
+    const m=copy(p||q);if(!S.cfg.plan){S.cfg.plan=m;n++}
+    for(const t of m.stappen.slice(0,m.done))for(const o of t.ops)if((p?took:kept).has(o.ro)&&doOp(o))n++;
+  }
+  if(n)saveCfg();
+  return n;
+}
 async function look(now){
   // Staat er een schema klaar of loopt er een, kijk dan vaker of het is gewijzigd.
   if(!LINK.url||sending||!db||!arOk||!navigator.onLine||(!now&&+localStorage.getItem(PK)>Date.now()-(offer||S.cfg.plan?6e5:432e5)))return;
@@ -800,6 +823,7 @@ function seen(t){
   let o=null;if(t&&/"schema"/.test(t.slice(0,300)))try{o=JSON.parse(t).schema}catch{}
   if(!o)return;
   const D=/^\d{4}-\d\d-\d\d$/,ok=typeof o.id==='string'&&typeof o.naam==='string'&&D.test(o.start)&&D.test(o.eind)&&Array.isArray(o.stappen)&&o.stappen.every(s=>D.test(s.d)&&typeof s.uitleg==='string'&&Array.isArray(s.ops)&&s.ops.every(p=>typeof p.ro==='string'));
+  if(ok&&o.proef&&!(typeof o.proef.ex==='string'&&typeof o.proef.m==='string'&&Array.isArray(o.proef.ch)&&!isNaN(new Date(o.proef.start))))delete o.proef;
   if(!ok||o.eind<ymd(new Date())||S.cfg.plan?.id===o.id||S.cfg.planNo===o.id)o=null;
   if(offer?.id!==o?.id)setTimeout(soft);
   offer=o;try{o?localStorage.setItem(OK_,JSON.stringify(o)):localStorage.removeItem(OK_)}catch{}
@@ -822,12 +846,21 @@ function doOp(p){
 function planTick(){
   const p=S.cfg.plan;if(!p||!db||!arOk)return;
   let ch=false;
+  // Gekozen in een oudere versie van de app, die het proefje nog niet kon terugzetten.
+  if(p.proef){const t=lost(p);if(t)regain(t);delete p.proef;ch=true}
   while(p.done<p.stappen.length&&p.stappen[p.done].d<=ymd(new Date())){for(const o of p.stappen[p.done].ops){const u=doOp(o);if(u)p.undo.unshift(u)}p.done++;ch=true}
   if(ch){saveCfg();soft()}
 }
+/* Een proefje dat door een achterlopend toestel verdween, loopt na akkoord op het schema weer door. */
+const lost=p=>{const t=p?.proef;return t&&S.ex[t.ex]&&!S.cfg.tr&&!(S.cfg.trs||[]).some(h=>h.start===t.start&&h.ex===t.ex)?t:null};
+function regain(t){
+  const{van,...tr}=copy(t);
+  for(const c of tr.ch){const r=S.ro[c.ro],it=r?.items.find(i=>i.exId===tr.ex);if(it&&it.sets===van){it.sets+=c.d;put('ro',r)}}
+  S.cfg.tr=tr;
+}
 function planSheet(){
-  const p=offer;if(!p)return;
-  sheet(`<h3>${esc(p.naam)}</h3><p>Van ${dayOf(p.start)} tot en met ${dayOf(p.eind)}. De app past je routines op deze dagen vanzelf aan:</p>${p.stappen.map(s=>`<p style="margin-top:12px"><b>${dayOf(s.d)}</b><br>${esc(s.uitleg)}</p><ul>${s.ops.map(o=>`<li>${opText(o)}</li>`).join('')}</ul>`).join('')}<p class="soft sm">Je dagen en je eigen wijzigingen blijven staan. Je kunt altijd stoppen en alles terugdraaien.</p><button class="pri wide" data-a="plYes">${S.cfg.plan?'Oude schema vervangen':'Schema gebruiken'}</button><button class="wide" data-a="plNo">Niet gebruiken</button>`);
+  const p=offer;if(!p)return;const t=lost(p);
+  sheet(`<h3>${esc(p.naam)}</h3><p>Van ${dayOf(p.start)} tot en met ${dayOf(p.eind)}. De app past je routines op deze dagen vanzelf aan:</p>${p.stappen.map(s=>`<p style="margin-top:12px"><b>${dayOf(s.d)}</b><br>${esc(s.uitleg)}</p><ul>${s.ops.map(o=>`<li>${opText(o)}</li>`).join('')}</ul>`).join('')}${t?`<p style="margin-top:12px"><b>Meteen</b><br>Je proefje loopt weer door: ${does(t.kind,esc(exOf(t.ex).name))}.</p>`:''}<p class="soft sm">Je dagen en je eigen wijzigingen blijven staan. Je kunt altijd stoppen en alles terugdraaien.</p><button class="pri wide" data-a="plYes">${S.cfg.plan?'Oude schema vervangen':'Schema gebruiken'}</button><button class="wide" data-a="plNo">Niet gebruiken</button>`);
 }
 function planBox(){
   let h=offer&&S.cfg.plan?.id!==offer.id&&S.cfg.planNo!==offer.id&&routines().length?`<div class="dash"><span>${S.cfg.plan?'Er staat een nieuwe versie van je schema klaar':'Er staat een schema klaar'}: ${esc(offer.naam)}, vanaf ${dayOf(offer.start)}.</span><button data-a="plan">Bekijken</button></div>`:'';
@@ -1326,7 +1359,7 @@ xoff:()=>{const x=S.ex[V.id];if(x.off)delete x.off;else x.off=true;put('ex',x);r
 useRemote:()=>{const d=remoteCopy;shut();setBase(d);restore(d)},useLocal:()=>{localStorage.removeItem(BK);shut();render();toDash()},
 stuck:()=>stuckSheet(),stReps:d=>{const x=S.ex[cur().entries[open].exId],c=cfg();for(const k of['lo','hi'])if(+d[k]===c[k])delete x[k];else x[k]=+d[k];calm(x);shut();render()},stCalm:()=>{calm(S.ex[cur().entries[open].exId]);shut();render()},
 short:()=>{const w=cur(),o=shorter(w);ask('Korter trainen?',`Van ${o.from} naar ${o.to} sets`,()=>{const w=cur(),o=shorter(w);o.e.forEach(x=>{const e=w.entries[x.i];for(let k=e.sets.length-1;k>=0&&e.sets.filter(s=>!s.warm).length>x.n;k--)if(!e.sets[k].done&&!e.sets[k].warm)e.sets.splice(k,1)});w.entries=w.entries.filter((e,i)=>o.e[i].n||o.e[i].done);open=w.entries.findIndex(e=>e.sets.some(s=>!s.done));changed();render()},`Alleen voor vandaag, je routine blijft gelijk.</p><ul>${shortText(w)}</ul><p class="sm soft">Handig als je weinig tijd hebt of slecht hersteld bent.`)},
-year:()=>{V.y=null;go('year')},warmup:()=>{papOn=!!exOf(cur().entries[open].exId).pap;warmSheet()},warmAdd:()=>{const w=cur(),e=w.entries[open],o=warmPlan(e,w,papOn);if(o)e.sets.unshift(...o.l.map(p=>({...blank(1)[0],warm:true,plan:p})));changed();shut();render()},restEx:d=>{const x=S.ex[cur().entries[open].exId];x.rest=+d.s;put('ex',x);render();warmSheet()},plan:async()=>{sheet('<h3>Schema ophalen…</h3><button class="wide" data-a="shut">Annuleren</button>');await look(true);if(!/ophalen/.test($('#sheet h3')?.textContent||''))return;offer?planSheet():shut();render()},plYes:()=>{if(!offer)return;for(const u of S.cfg.plan?.undo||[])doOp(u);S.cfg.plan={...copy(offer),done:0,undo:[]};offer=null;localStorage.removeItem(OK_);saveCfg();planTick();shut();render()},plNo:()=>{S.cfg.planNo=offer?.id;offer=null;localStorage.removeItem(OK_);saveCfg();shut();render()},
+year:()=>{V.y=null;go('year')},warmup:()=>{papOn=!!exOf(cur().entries[open].exId).pap;warmSheet()},warmAdd:()=>{const w=cur(),e=w.entries[open],o=warmPlan(e,w,papOn);if(o)e.sets.unshift(...o.l.map(p=>({...blank(1)[0],warm:true,plan:p})));changed();shut();render()},restEx:d=>{const x=S.ex[cur().entries[open].exId];x.rest=+d.s;put('ex',x);render();warmSheet()},plan:async()=>{sheet('<h3>Schema ophalen…</h3><button class="wide" data-a="shut">Annuleren</button>');await look(true);if(!/ophalen/.test($('#sheet h3')?.textContent||''))return;offer?planSheet():shut();render()},plYes:()=>{if(!offer)return;for(const u of S.cfg.plan?.undo||[])doOp(u);const lt=lost(offer);if(lt)regain(lt);S.cfg.plan={...copy(offer),done:0,undo:[]};delete S.cfg.plan.proef;offer=null;localStorage.removeItem(OK_);saveCfg();planTick();shut();render()},plNo:()=>{S.cfg.planNo=offer?.id;offer=null;localStorage.removeItem(OK_);saveCfg();shut();render()},
 plStop:()=>sheet('<h3>Schema stoppen?</h3><button class="pri wide" data-a="plUndo">Stoppen en terugdraaien</button><button class="wide" data-a="plKeep">Stoppen en routines zo houden</button><button class="wide" data-a="shut">Annuleren</button>'),plUndo:()=>{for(const u of S.cfg.plan.undo)doOp(u);A.plKeep()},plKeep:()=>{S.cfg.planNo=S.cfg.plan.id;delete S.cfg.plan;saveCfg();shut();render()},tyYes:()=>fixTypo(true),tyNo:()=>fixTypo(false),nSet:()=>N.openSettings(),readyTry:async()=>{ready={};await getReady();render()},move:()=>moveSheet(),moveGo:()=>moveGo(),moveDone:()=>{setMoved(true);setTimeout(()=>{shut();render()},400)},mBack:()=>{setMoved(false);render()},
 unlink:()=>ask('Ontkoppelen van Google Drive?','Ontkoppelen',()=>{saveLink({});sent=false;dashErr='';render()},'Je trainingen blijven op dit toestel en in Drive staan. Er komen geen nieuwe back-ups meer bij.'),
 copyCode:async()=>{const b=$('[data-a=copyCode]');try{await navigator.clipboard.writeText(await(await fetch('koppeling.gs')).text());b.textContent='Gekopieerd'}catch{b.textContent='Kopiëren lukte niet'}},
