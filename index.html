@@ -374,8 +374,9 @@ async function pull(){
 }
 /* Bij het openen: kijk of een ander toestel iets heeft toegevoegd. */
 const PK='workoutlog.pulled2';
-async function look(){
-  if(!LINK.url||sending||!db||!arOk||!navigator.onLine||+localStorage.getItem(PK)>Date.now()-432e5)return;
+async function look(now){
+  // Staat er een schema klaar of loopt er een, kijk dan vaker of het is gewijzigd.
+  if(!LINK.url||sending||!db||!arOk||!navigator.onLine||(!now&&+localStorage.getItem(PK)>Date.now()-(offer||S.cfg.plan?6e5:432e5)))return;
   sending=true;try{await pull();localStorage.setItem(PK,Date.now())}catch{}
   sending=false;planTick();soft();
 }
@@ -800,6 +801,7 @@ function seen(t){
   if(!o)return;
   const D=/^\d{4}-\d\d-\d\d$/,ok=typeof o.id==='string'&&typeof o.naam==='string'&&D.test(o.start)&&D.test(o.eind)&&Array.isArray(o.stappen)&&o.stappen.every(s=>D.test(s.d)&&typeof s.uitleg==='string'&&Array.isArray(s.ops)&&s.ops.every(p=>typeof p.ro==='string'));
   if(!ok||o.eind<ymd(new Date())||S.cfg.plan?.id===o.id||S.cfg.planNo===o.id)o=null;
+  if(offer?.id!==o?.id)setTimeout(soft);
   offer=o;try{o?localStorage.setItem(OK_,JSON.stringify(o)):localStorage.removeItem(OK_)}catch{}
 }
 const dayOf=d=>day(d+'T12:00:00',{weekday:'long',day:'numeric',month:'long'});
@@ -825,10 +827,10 @@ function planTick(){
 }
 function planSheet(){
   const p=offer;if(!p)return;
-  sheet(`<h3>${esc(p.naam)}</h3><p>Van ${dayOf(p.start)} tot en met ${dayOf(p.eind)}. De app past je routines op deze dagen vanzelf aan:</p>${p.stappen.map(s=>`<p style="margin-top:12px"><b>${dayOf(s.d)}</b><br>${esc(s.uitleg)}</p><ul>${s.ops.map(o=>`<li>${opText(o)}</li>`).join('')}</ul>`).join('')}<p class="soft sm">Je dagen en je eigen wijzigingen blijven staan. Je kunt altijd stoppen en alles terugdraaien.</p><button class="pri wide" data-a="plYes">Schema gebruiken</button><button class="wide" data-a="plNo">Niet gebruiken</button>`);
+  sheet(`<h3>${esc(p.naam)}</h3><p>Van ${dayOf(p.start)} tot en met ${dayOf(p.eind)}. De app past je routines op deze dagen vanzelf aan:</p>${p.stappen.map(s=>`<p style="margin-top:12px"><b>${dayOf(s.d)}</b><br>${esc(s.uitleg)}</p><ul>${s.ops.map(o=>`<li>${opText(o)}</li>`).join('')}</ul>`).join('')}<p class="soft sm">Je dagen en je eigen wijzigingen blijven staan. Je kunt altijd stoppen en alles terugdraaien.</p><button class="pri wide" data-a="plYes">${S.cfg.plan?'Oude schema vervangen':'Schema gebruiken'}</button><button class="wide" data-a="plNo">Niet gebruiken</button>`);
 }
 function planBox(){
-  let h=offer&&!S.cfg.plan&&S.cfg.planNo!==offer.id&&routines().length?`<div class="dash"><span>Er staat een schema klaar: ${esc(offer.naam)}, vanaf ${dayOf(offer.start)}.</span><button data-a="plan">Bekijken</button></div>`:'';
+  let h=offer&&S.cfg.plan?.id!==offer.id&&S.cfg.planNo!==offer.id&&routines().length?`<div class="dash"><span>${S.cfg.plan?'Er staat een nieuwe versie van je schema klaar':'Er staat een schema klaar'}: ${esc(offer.naam)}, vanaf ${dayOf(offer.start)}.</span><button data-a="plan">Bekijken</button></div>`:'';
   const p=S.cfg.plan;if(!p)return h;
   const t=ymd(new Date()),wk=Math.floor((noon(new Date())-noon(new Date(p.start+'T12:00:00')))/DAY/7+.01)+1,all=Math.round((new Date(p.eind)-new Date(p.start))/DAY/7),nx=p.stappen[p.done],l=p.stappen[p.done-1];
   if(t>p.eind)return h+`<h2>Schema klaar</h2><div class="adv"><b>${esc(p.naam)}</b><p class="sm">Je routines blijven zoals ze nu zijn, tenzij je ze terugdraait.</p><div class="tools" style="margin-top:10px"><button class="pri" data-a="plKeep">Zo houden</button><button data-a="plUndo">Terugdraaien</button></div></div>`;
@@ -1324,7 +1326,7 @@ xoff:()=>{const x=S.ex[V.id];if(x.off)delete x.off;else x.off=true;put('ex',x);r
 useRemote:()=>{const d=remoteCopy;shut();setBase(d);restore(d)},useLocal:()=>{localStorage.removeItem(BK);shut();render();toDash()},
 stuck:()=>stuckSheet(),stReps:d=>{const x=S.ex[cur().entries[open].exId],c=cfg();for(const k of['lo','hi'])if(+d[k]===c[k])delete x[k];else x[k]=+d[k];calm(x);shut();render()},stCalm:()=>{calm(S.ex[cur().entries[open].exId]);shut();render()},
 short:()=>{const w=cur(),o=shorter(w);ask('Korter trainen?',`Van ${o.from} naar ${o.to} sets`,()=>{const w=cur(),o=shorter(w);o.e.forEach(x=>{const e=w.entries[x.i];for(let k=e.sets.length-1;k>=0&&e.sets.filter(s=>!s.warm).length>x.n;k--)if(!e.sets[k].done&&!e.sets[k].warm)e.sets.splice(k,1)});w.entries=w.entries.filter((e,i)=>o.e[i].n||o.e[i].done);open=w.entries.findIndex(e=>e.sets.some(s=>!s.done));changed();render()},`Alleen voor vandaag, je routine blijft gelijk.</p><ul>${shortText(w)}</ul><p class="sm soft">Handig als je weinig tijd hebt of slecht hersteld bent.`)},
-year:()=>{V.y=null;go('year')},warmup:()=>{papOn=!!exOf(cur().entries[open].exId).pap;warmSheet()},warmAdd:()=>{const w=cur(),e=w.entries[open],o=warmPlan(e,w,papOn);if(o)e.sets.unshift(...o.l.map(p=>({...blank(1)[0],warm:true,plan:p})));changed();shut();render()},restEx:d=>{const x=S.ex[cur().entries[open].exId];x.rest=+d.s;put('ex',x);render();warmSheet()},plan:()=>planSheet(),plYes:()=>{if(!offer)return;S.cfg.plan={...copy(offer),done:0,undo:[]};offer=null;localStorage.removeItem(OK_);saveCfg();planTick();shut();render()},plNo:()=>{S.cfg.planNo=offer?.id;offer=null;localStorage.removeItem(OK_);saveCfg();shut();render()},
+year:()=>{V.y=null;go('year')},warmup:()=>{papOn=!!exOf(cur().entries[open].exId).pap;warmSheet()},warmAdd:()=>{const w=cur(),e=w.entries[open],o=warmPlan(e,w,papOn);if(o)e.sets.unshift(...o.l.map(p=>({...blank(1)[0],warm:true,plan:p})));changed();shut();render()},restEx:d=>{const x=S.ex[cur().entries[open].exId];x.rest=+d.s;put('ex',x);render();warmSheet()},plan:async()=>{sheet('<h3>Schema ophalen…</h3><button class="wide" data-a="shut">Annuleren</button>');await look(true);if(!/ophalen/.test($('#sheet h3')?.textContent||''))return;offer?planSheet():shut();render()},plYes:()=>{if(!offer)return;for(const u of S.cfg.plan?.undo||[])doOp(u);S.cfg.plan={...copy(offer),done:0,undo:[]};offer=null;localStorage.removeItem(OK_);saveCfg();planTick();shut();render()},plNo:()=>{S.cfg.planNo=offer?.id;offer=null;localStorage.removeItem(OK_);saveCfg();shut();render()},
 plStop:()=>sheet('<h3>Schema stoppen?</h3><button class="pri wide" data-a="plUndo">Stoppen en terugdraaien</button><button class="wide" data-a="plKeep">Stoppen en routines zo houden</button><button class="wide" data-a="shut">Annuleren</button>'),plUndo:()=>{for(const u of S.cfg.plan.undo)doOp(u);A.plKeep()},plKeep:()=>{S.cfg.planNo=S.cfg.plan.id;delete S.cfg.plan;saveCfg();shut();render()},tyYes:()=>fixTypo(true),tyNo:()=>fixTypo(false),nSet:()=>N.openSettings(),readyTry:async()=>{ready={};await getReady();render()},move:()=>moveSheet(),moveGo:()=>moveGo(),moveDone:()=>{setMoved(true);setTimeout(()=>{shut();render()},400)},mBack:()=>{setMoved(false);render()},
 unlink:()=>ask('Ontkoppelen van Google Drive?','Ontkoppelen',()=>{saveLink({});sent=false;dashErr='';render()},'Je trainingen blijven op dit toestel en in Drive staan. Er komen geen nieuwe back-ups meer bij.'),
 copyCode:async()=>{const b=$('[data-a=copyCode]');try{await navigator.clipboard.writeText(await(await fetch('koppeling.gs')).text());b.textContent='Gekopieerd'}catch{b.textContent='Kopiëren lukte niet'}},
