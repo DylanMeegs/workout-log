@@ -126,6 +126,9 @@ p.fix{white-space:pre-line;border-left:3px solid var(--blue);padding-left:10px}
 .sets button{padding:0;height:50px}
 .sets .ok{border:2px solid var(--line);background:none;display:grid;place-items:center}
 .sets .ok svg{width:22px;fill:none;stroke:var(--mid);stroke-width:3}
+.chips{display:grid;grid-template-columns:repeat(5,1fr);gap:8px;margin-top:14px}
+.chips button{padding:0}
+.chips button[aria-pressed=true]{background:var(--blue);color:var(--bg)}
 .sets .ok[aria-pressed=true]{background:var(--blue);border-color:var(--blue)}
 .sets .ok[aria-pressed=true] svg{stroke:var(--bg)}
 .tools{display:flex;flex-wrap:wrap;gap:8px}
@@ -554,24 +557,45 @@ const tag=(d,p,x=0)=>d==null?`<span class="soft sm">${p?'niet te vergelijken':'e
 /* Laatst gebruikte uitvoering bovenaan in het keuzemenu. */
 const varsOf=x=>{const o={};past(x.id,undefined).forEach((p,i)=>{if(p.e.varId)o[p.e.varId]??=i});return[...(x.vars||[])].sort((a,b)=>(o[a.id]??-1)-(o[b.id]??-1))};
 /* Advies: eerst reps erbij, daarna gewicht (dubbele progressie). */
-function advise(sets,ex){
-  const c={...cfg(),...Object.fromEntries(['lo','hi','step'].filter(k=>ex[k]!=null).map(k=>[k,ex[k]]))};
+/* ---------- Stapjes per uitvoering ----------
+   Een uitvoering heeft een vaste stap (step) of een lijst met alle gewichten (kgs). Anders geldt de oefening, en anders je instelling. */
+const stepAt=e=>{const x=S.ex[e.exId],v=e.varId&&x?.vars?.find(v=>v.id===e.varId);return v&&(v.step||v.kgs)?v:x?.step||x?.kgs?x:null};
+function ladder(e){
+  const o=stepAt(e)||{},L=o.kgs?[...o.kgs].sort((a,b)=>a-b):null,d=o.step||cfg().step,near=(l,t)=>l.length?l.reduce((a,b)=>Math.abs(b-t)<Math.abs(a-t)?b:a):null,two=n=>Math.round(n*100)/100;
+  return{own:!!(o.step||o.kgs),step:d,list:L,
+    up:(w,t=w)=>L?near(L.filter(k=>k>w),t):two(w+d*Math.max(1,Math.round((t-w)/d))),
+    down:(w,t=w)=>{const k=L?near(L.filter(k=>k<w),t):two(w-d*Math.max(1,Math.round((w-t)/d)));return k>0?k:null},
+    /* Lichter of zwaarder dan je werkgewicht, in hele stappen daarvandaan. */
+    from:(w,t)=>{if(L)return near(L,t);const k=two(w+d*Math.round((t-w)/d));return k>0?k:two(w-d*Math.floor((w-.01)/d))}};
+}
+const stepText=o=>o?.kgs?o.kgs.map(k=>f(k)).join(' '):f(o?.step);
+/* Leest "5", "2,5" of "86 93 100 107". Geeft een foutmelding terug als het niet klopt. */
+function setStep(o,text){
+  const t=text.trim(),p=t.split(/^\d+(?:,\d+){2,}$/.test(t)?/,/:/;\s*|,\s+|\s+/).filter(Boolean),n=p.map(num);
+  if(n.some((k,i)=>!(k>0)||!/^\d+([.,]\d+)?$/.test(p[i])))return'Vul alleen getallen in.';
+  if(n.length===1&&n[0]>25)return'Zet een spatie tussen de gewichten, zoals 86 93 100.';
+  delete o.step;delete o.kgs;
+  if(n.length===1)o.step=n[0];else if(n.length)o.kgs=[...new Set(n)].sort((a,b)=>a-b);
+  return'';
+}
+function advise(sets,ex,q=ladder({exId:ex.id})){
+  const c={...cfg(),...Object.fromEntries(['lo','hi'].filter(k=>ex[k]!=null).map(k=>[k,ex[k]]))};
   const adj=s=>s.reps,keepPart=a=>{a.sets.forEach((s,i)=>{if(sets[i].part)s.part=sets[i].part});return a};
   return keepPart((()=>{
-  const jump=w=>c.step*Math.max(1,Math.round(w*c.pct/100/c.step));
+  const more=w=>q.up(w,w*(1+c.pct/100)),less=w=>q.down(w,w*(1-c.pct/100));
   const at=(s,w)=>Math.ceil(30*(e1(s)/w-1)-1e-6);
   const clamp=(x,a,b)=>Math.max(a,Math.min(b,x));
   if(sets.every(s=>!s.kg))return{kind:'reps',why:'Zonder gewicht: probeer per set 1 rep extra.',sets:sets.map(s=>({kg:0,reps:Math.max(1,adj(s)+1)}))};
   const top=sets.every(s=>adj(s)>=c.hi);
-  if(top&&sets.every(s=>s.kg&&at(s,s.kg+jump(s.kg))>=c.lo)){
-    const r=sets.map(s=>{const kg=s.kg+jump(s.kg);return{kg,reps:clamp(at(s,kg),c.lo,c.hi)}});
+  if(top&&sets.every(s=>s.kg&&more(s.kg)&&at(s,more(s.kg))>=c.lo)){
+    const r=sets.map(s=>{const kg=more(s.kg);return{kg,reps:clamp(at(s,kg),c.lo,c.hi)}});
     return{kind:'up',sets:r,why:`Je haalde ${c.hi} reps in elke set. Gewicht omhoog: ${f(sets[0].kg)} naar ${f(r[0].kg)} kg (+${f((r[0].kg/sets[0].kg-1)*100,1)}%).`};
   }
-  if(top)return{kind:'reps',sets:sets.map(s=>({kg:s.kg,reps:adj(s)+1})),why:`De volgende stap in gewicht is nog te groot. Pak eerst meer dan ${c.hi} reps.`};
+  if(top)return{kind:'reps',sets:sets.map(s=>({kg:s.kg,reps:adj(s)+1})),why:sets.some(s=>s.kg&&!more(s.kg))?`Je zit op het zwaarste gewicht dat je voor deze uitvoering hebt ingevuld. Ga voor meer reps.`:`De volgende stap in gewicht is nog te groot. Pak eerst meer dan ${c.hi} reps.`};
   /* Koos je voor deze oefening meer reps dan normaal, dan zakt het gewicht meteen ver genoeg. */
   const high=ex.lo>cfg().lo,least=c.lo+(high?1:0);
-  if(sets[0].kg&&adj(sets[0])<=c.lo-(high?1:2)&&sets[0].kg-jump(sets[0].kg)>0)
-    return{kind:'down',sets:sets.map(s=>{let kg=Math.max(0,s.kg-(s.kg?jump(s.kg):0));while(kg>c.step&&at(s,kg)<least)kg-=c.step;return{kg,reps:kg?clamp(at(s,kg),c.lo,c.hi):s.reps}}),why:`Je zat onder de ${c.lo} reps. Iets lichter, zodat je weer in je bereik komt.`};
+  if(sets[0].kg&&adj(sets[0])<=c.lo-(high?1:2)&&less(sets[0].kg))
+    return{kind:'down',sets:sets.map(s=>{let kg=(s.kg&&less(s.kg))||s.kg;while(kg&&at(s,kg)<least&&q.down(kg))kg=q.down(kg);return{kg,reps:kg?clamp(at(s,kg),c.lo,c.hi):s.reps}}),why:`Je zat onder de ${c.lo} reps. Iets lichter, zodat je weer in je bereik komt.`};
   return{kind:'reps',sets:sets.map(s=>({kg:s.kg,reps:adj(s)>=c.hi?c.hi:Math.max(1,adj(s)+1)})),why:`Zelfde gewicht, meer reps. Bij ${c.hi} reps in elke set gaat het gewicht omhoog.`};
   })());
 }
@@ -584,7 +608,7 @@ function dropTo(j,h){
   return((n?n*(d[n>>1]+d[(n-1)>>1])/2:0)-4*.045)/(n+4);
 }
 /* Doel voor set j na de laatst ingevulde set. Haalde je precies je doel, dan blijft het plan staan. */
-function after(last,j,base,h,ex){
+function after(last,j,base,h,ex,q){
   const b=last.base,plan=b&&last.kg===b.kg?base:null;
   if(plan&&last.reps===b.reps)return plan;
   let fall=0;for(let i=last.j+1;i<=j;i++)fall+=dropTo(i,h);
@@ -593,20 +617,21 @@ function after(last,j,base,h,ex){
     const n=Math.max(1,Math.round(last.reps*Math.exp(fall)));
     return{kg:last.kg,reps:!plan?n:last.reps<b.reps?Math.min(n,plan.reps):Math.max(n,plan.reps),adj:!!plan};
   }
-  const c={...cfg(),...Object.fromEntries(['lo','step'].filter(k=>ex[k]!=null).map(k=>[k,ex[k]]))};
+  const lo=ex.lo??cfg().lo,hi=ex.hi??cfg().hi;
   let can=e1(last)*Math.exp(fall),kg=plan?.kg||last.kg;
   if(b?.kg&&base?.kg)can=e1(last)<e1(b)?Math.min(can,e1(base)):Math.max(can,e1(base));
   const at=w=>Math.max(0,Math.min(30,Math.round(30*(can/w-1)))),from=kg;
-  while(at(kg)<c.lo&&kg-c.step>=from*.75)kg-=c.step;
+  /* Is de stap naar beneden zo groot dat je boven je bereik uitkomt, dan is 1 rep te weinig beter. */
+  for(let k;at(kg)<lo&&(k=q.down(kg))>=from*.75&&!(at(kg)===lo-1&&at(k)>hi);)kg=k;
   return{kg,reps:Math.max(1,at(kg)),adj:!!b};
 }
 function ghosts(e,w){
-  const h=past(e.exId,e.varId,w.start,w.id),p=h[0],a=p&&advise(p.sets,exOf(e.exId));
+  const h=past(e.exId,e.varId,w.start,w.id),p=h[0],q=ladder(e),a=p&&advise(p.sets,exOf(e.exId),q);
   let j=0,last=null;
   const g=e.sets.map(s=>{
     if(s.warm)return null;
     const base=a?a.sets[Math.min(j,a.sets.length-1)]:null;
-    let r=last?after(last,j,base,h,exOf(e.exId)):base;
+    let r=last?after(last,j,base,h,exOf(e.exId),q):base;
     if(r&&base?.part)r={...r,part:base.part};
     if(r&&base)r={...r,was:base};
     if(s.reps>0&&(s.kg!=null||!base?.kg))last={kg:s.kg||0,reps:s.reps,base:base&&(last?{...base,...r}:base),j};
@@ -682,11 +707,12 @@ function warmPlan(e,w,pap){
   const x=exOf(e.exId),{a,p}=ghosts(e,w),kg=e.sets.find(s=>!s.warm)?.kg??a?.sets[0].kg;if(!kg||!x.muscle)return null;
   const{load,coord}=heft(x),t=warmth(e,w),heat=t>=1?2:t>0?1:0;
   let n=heat===0?load:heat===1?load-1:load===3?(coord===3?2:1):0;
-  const single=p?Math.round(Math.max(...p.sets.map(e1))*.92/Math.max(2.5,cfg().step))*Math.max(2.5,cfg().step):0,can=load===3&&single>kg&&past(e.exId,e.varId||null).length>=8;
+  const q=ladder(e),step=Math.max(2.5,q.step),snap=t=>q.own?q.from(kg,t):Math.max(step,Math.round(t/step)*step);
+  const single=p?snap(Math.max(...p.sets.map(e1))*.92):0,can=load===3&&single>kg&&past(e.exId,e.varId||null).length>=8;
   if(x.muscle==='Buikspieren'&&!x.heavy)n=0;
   if(pap&&can)n=Math.max(n,2);
-  const step=Math.max(2.5,x.step??cfg().step),rnd=q=>Math.max(step,Math.round(kg*q/step)*step),last={3:120,2:90,1:60}[load];
-  const l=({0:[],1:[[.75,4]],2:[[.55,6],[.75,4]],3:[[.4,8],[.6,5],[.8,3]]}[n]).map(([q,reps],i)=>i===n-1?{kg:rnd(q),reps,rest:last,kind:'last'}:{kg:rnd(q),reps,rest:60,kind:'light'}).filter(z=>z.kg<kg);
+  const rnd=z=>snap(kg*z),last={3:120,2:90,1:60}[load];
+  const l=({0:[],1:[[.75,4]],2:[[.55,6],[.75,4]],3:[[.4,8],[.6,5],[.8,3]]}[n]).map(([q,reps],i)=>i===n-1?{kg:rnd(q),reps,rest:last,kind:'last'}:{kg:rnd(q),reps,rest:60,kind:'light'}).filter((z,i,a)=>z.kg<kg&&z.kg!==a[i+1]?.kg);
   if(pap&&can)l.push({kg:single,reps:1,rest:360,kind:'pap'});
   const m=x.muscle.toLowerCase();
   return{l,load,coord,heat,can,single,kg,m,why:`${['','Lichte','Gemiddeld zware','Zware'][load]} oefening${coord===3?', lastig om goed uit te voeren':''}. `+(heat===2?`Je bent al warm door eerdere sets voor ${m}.${n?(coord===3?' Oefen de beweging nog wel even.':' Eén set om aan het gewicht te wennen is genoeg.'):''}`:heat===1?`Je hebt ${m} vandaag al een beetje gebruikt, dus één set minder.`:`Je hebt vandaag nog niets gedaan voor ${m}.`)};
@@ -1074,7 +1100,7 @@ exercise(){
   return top(esc(x.name),'','back')+
   (vs.length?`<label>Uitvoering<select id="xva" data-c="xva"><option value="">Zonder uitvoering</option>${varsOf(x).map(v=>`<option value="${v.id}" ${v.id===V.va?'selected':''}>${esc(v.name)}</option>`).join('')}</select></label>`:'')+
   (h.length?`<h2>Geschatte kracht (1RM)</h2><div class="chart"><svg id="chart" role="img" aria-label="Verloop van je geschatte 1RM"></svg><output></output></div><h2>Vorige keren</h2><ul class="list">${h.slice(0,30).map((s,i)=>`<li><button class="item" data-a="detail" data-id="${s.w.id}"><span><b>${day(s.w.start)}</b>${lines(s.sets)}${s.e.note?`<br><span class="soft">${esc(s.e.note)}</span>`:''}</span>${tag(h[i+1]?compare(s.sets,h[i+1].sets):null,h[i+1],h[i+1]?parts(s.sets)-parts(h[i+1].sets):0)}</button></li>`).join('')}</ul>`:'<p style="margin-top:16px">Nog niet gedaan met deze uitvoering.</p>')+
-  `<h2>Uitvoeringen</h2><ul class="list">${vs.map((v,i)=>`<li class="row" style="padding:8px 0"><input class="g" id="v${v.id}" data-i="vname" data-n="${i}" value="${esc(v.name)}" aria-label="Naam uitvoering"><button data-a="vdel" data-n="${i}">Weg</button></li>`).join('')}</ul><button class="wide" style="margin-top:12px" data-a="newVar" data-for="exercise">+ Uitvoering</button>
+  `<h2>Uitvoeringen</h2>${vs.length?'<p class="soft sm">Achter elke uitvoering staan de stapjes in kg. Heeft een machine ongelijke stappen, vul dan alle gewichten in, zoals 86 93 100.</p><p class="sm" id="vmsg" role="alert"></p>':''}<ul class="list">${vs.map((v,i)=>`<li class="row" style="padding:8px 0"><input class="g" id="v${v.id}" data-i="vname" data-n="${i}" value="${esc(v.name)}" aria-label="Naam uitvoering"><input id="vs${v.id}" data-c="vstep" data-n="${i}" value="${stepText(v)}" placeholder="${stepText(x)||f(c.step)}" autocomplete="off" aria-label="Stapjes in kg voor ${esc(v.name)}" style="width:76px"><button data-a="vdel" data-n="${i}">Weg</button></li>`).join('')}</ul><button class="wide" style="margin-top:12px" data-a="newVar" data-for="exercise">+ Uitvoering</button>
   <h2>Instellingen</h2><div class="stack"><label>Naam<input id="xname" data-i="xname" value="${esc(x.name)}"></label>${musForm(x,i=>`data-c="xmus" data-n="${i}" id="xm${i}"`)}<div class="two">${fld('lo','Reps vanaf',c.lo)}${fld('hi','Reps tot',c.hi)}${fld('step','Kleinste stap in kg',c.step)}${fld('rest','Rusttijd in seconden',c.rest)}</div><p class="soft sm">Leeg betekent: je algemene instelling.</p><label>Zwaarte, voor je opwarmsets<select id="xheavy" data-c="xheavy"><option value="">Automatisch (${HEAVYN[heft({...x,heavy:0}).load].toLowerCase()})</option>${[3,2,1].map(n=>`<option value="${n}" ${x.heavy===n?'selected':''}>${HEAVYN[n]}</option>`).join('')}</select></label><button class="wide" data-a="xoff">${x.off?'Weer gebruiken':'Deze oefening doe ik niet meer'}</button><button class="warn" data-a="xremove">Oefening verwijderen</button></div>`;
 },
 settings(){
@@ -1083,7 +1109,7 @@ settings(){
   <h2>Rusttimer</h2><button class="wide" data-a="tPick">Rusttijd: ${mmss(c.rest)}</button><label class="chk"><input type="checkbox" data-c="cbool" data-k="auto" ${c.auto?'checked':''}>Start vanzelf als een set klaar is</label><label class="chk"><input type="checkbox" data-c="cbool" data-k="snd" ${c.snd?'checked':''}>Geluid als de rust voorbij is</label>${N?`<label class="chk"><input type="checkbox" data-c="cbool" data-k="duck" ${c.duck?'checked':''}>Muziek even zachter als de rust voorbij is</label>${N.notifies()?'':'<div class="dash"><span>Meldingen staan uit, dus je ziet de timer niet aftellen.</span><button data-a="nSet">Aanzetten</button></div>'}`:''}
   <h2>Back-up en health dashboard</h2>${dashBox(true)}${LINK.url?`<p class="soft sm" style="margin-top:8px">Na elke training en wijziging gaat er een back-up naar de map Workout app in je Google Drive, en een export naar Workout log exports voor je health dashboard.</p>${ready.v===1?`<div class="stack" style="margin-top:12px"><p>De app kan ook je herstel van vandaag uit het health dashboard tonen. Daarvoor moet je het Google-script één keer bijwerken:</p><ol class="steps"><li>Kopieer de nieuwe code.<br><button data-a="copyCode" style="margin-top:6px">Code kopiëren</button></li><li>Open <a href="https://script.google.com/home" target="_blank" rel="noopener" style="color:inherit">je Google-scripts</a>, kies het script van de workout app, vervang alle code en bewaar.</li><li>Kies Implementeren, Implementaties beheren, het potlood, bij Versie Nieuwe versie, en Implementeren. De link blijft gelijk.</li></ol><button class="wide" data-a="readyTry">Controleren</button></div>`:''}<div class="tools" style="margin-top:12px"><button data-a="unlink">Ontkoppelen</button></div>`:`<p style="margin:12px 0">Koppel de app aan je eigen Google Drive. Dat doe je één keer.</p><ol class="steps"><li>Kopieer de code.<br><button data-a="copyCode" style="margin-top:6px">Code kopiëren</button></li><li>Open <a href="https://script.google.com/home/projects/create" target="_blank" rel="noopener" style="color:inherit">een nieuw Google-script</a>, vervang alles door de code en bewaar.</li><li>Kies Implementeren, Nieuwe implementatie, type Web-app. Uitvoeren als: ik. Toegang: iedereen. Geef toestemming.</li><li>Kopieer de link van de web-app en plak hem hier. Deel hem met niemand.</li></ol><label style="margin-top:12px">Link van de web-app<input id="lurl" inputmode="url" autocomplete="off" placeholder="https://script.google.com/macros/s/…/exec"></label><p id="lmsg" class="sm" role="status" style="margin:8px 0"></p><button class="pri wide" data-a="link">Koppelen</button>`}
   <div class="tools" style="margin-top:12px"><button data-a="saveFile">Back-up als bestand</button><button data-a="openFile">Bestand terugzetten</button></div>
-  <h2>Zo werkt het advies</h2><div class="stack"><p>Eerst komen er reps bij, daarna gewicht. Haal je in elke set ${c.hi} volledige reps, dan gaat het gewicht ongeveer ${f(c.pct)}% omhoog, afgerond op stappen van ${f(c.step)} kg. Anders blijft het gewicht staan en probeer je een rep meer.</p><p>Tijdens je training kijkt het doel van je volgende set ook naar de set die je net deed. Ging die beter of minder dan verwacht, dan gaat het doel mee, met jouw normale terugval per set bij die oefening. Kom je onder de ${c.lo} reps uit, dan wordt het gewicht iets lager. De app weet niet hoe lang je rustte en gaat uit van je gewone rust.</p><p>De Amerikaanse sportartsenvereniging ACSM adviseert 2 tot 10% erbij zodra je 1 tot 2 reps boven je doel komt. In een studie van 8 weken gaf meer reps doen ongeveer evenveel spiergroei als meer gewicht pakken.</p><p>De volgende training volgt je vaste trainingsdagen, die je per routine instelt. Heb je er deze week een gemist, dan haal je die eerst in. Je krijgt nooit twee keer achter elkaar dezelfde training, en de dag erna ook niet een die voor de helft of meer hetzelfde traint.</p><p>De trend per spier is de gemiddelde verandering van je beste set per oefening en uitvoering, over 12 weken. In je eigen log kostte elke eerdere set voor dezelfde spier ongeveer 1% kracht. Daar corrigeert de app voor. Een proefje vergelijkt je niveau tijdens de proef met dezelfde tijd ervoor. Vier weken is kort, dus alleen een groot verschil is duidelijk te zien.</p><p>Beter of minder is het gemiddelde verschil per set in geschatte 1RM: gewicht × (1 + reps / 30). Alleen volledige reps tellen daarin mee. Zijn gewicht en reps gelijk, dan zie je of je meer of minder partials deed. Alleen dezelfde uitvoering wordt vergeleken.</p>
+  <h2>Zo werkt het advies</h2><div class="stack"><p>Eerst komen er reps bij, daarna gewicht. Haal je in elke set ${c.hi} volledige reps, dan gaat het gewicht ongeveer ${f(c.pct)}% omhoog, afgerond op stappen van ${f(c.step)} kg. Heeft een machine andere stapjes, stel die dan per uitvoering in met de knop Stapjes in je training of bij Oefeningen. Anders blijft het gewicht staan en probeer je een rep meer.</p><p>Tijdens je training kijkt het doel van je volgende set ook naar de set die je net deed. Ging die beter of minder dan verwacht, dan gaat het doel mee, met jouw normale terugval per set bij die oefening. Kom je onder de ${c.lo} reps uit, dan wordt het gewicht iets lager. De app weet niet hoe lang je rustte en gaat uit van je gewone rust.</p><p>De Amerikaanse sportartsenvereniging ACSM adviseert 2 tot 10% erbij zodra je 1 tot 2 reps boven je doel komt. In een studie van 8 weken gaf meer reps doen ongeveer evenveel spiergroei als meer gewicht pakken.</p><p>De volgende training volgt je vaste trainingsdagen, die je per routine instelt. Heb je er deze week een gemist, dan haal je die eerst in. Je krijgt nooit twee keer achter elkaar dezelfde training, en de dag erna ook niet een die voor de helft of meer hetzelfde traint.</p><p>De trend per spier is de gemiddelde verandering van je beste set per oefening en uitvoering, over 12 weken. In je eigen log kostte elke eerdere set voor dezelfde spier ongeveer 1% kracht. Daar corrigeert de app voor. Een proefje vergelijkt je niveau tijdens de proef met dezelfde tijd ervoor. Vier weken is kort, dus alleen een groot verschil is duidelijk te zien.</p><p>Beter of minder is het gemiddelde verschil per set in geschatte 1RM: gewicht × (1 + reps / 30). Alleen volledige reps tellen daarin mee. Zijn gewicht en reps gelijk, dan zie je of je meer of minder partials deed. Alleen dezelfde uitvoering wordt vergeleken.</p>
   <p><b>Opwarmen.</b> Hoe zwaarder de oefening en hoe minder je de spier vandaag hebt gebruikt, hoe meer opwarmsets: 0 tot 3, oplopend van 40 naar 80% van je werkgewicht. Een oefening die lastig is om goed uit te voeren krijgt er een extra als je al warm bent. De indeling in zwaar, gemiddeld en licht is een inschatting van de app, want vermoeidheid van je zenuwstelsel is per oefening <a href="https://pmc.ncbi.nlm.nih.gov/articles/PMC4723165/" style="color:inherit">nauwelijks gemeten</a>. Je past hem per oefening aan. Verwacht er geen wonderen van: in <a href="https://sportrxiv.org/index.php/server/preprint/view/559" style="color:inherit">een studie met 29 getrainde mensen</a> deden ze met 0, 1 of 2 opwarmsets ongeveer evenveel reps.</p><p><b>Rusttijden.</b> Tussen werksets is de tijd een minimum: na 3 of 5 minuten haal je <a href="https://pubmed.ncbi.nlm.nih.gov/21993029/" style="color:inherit">meer reps</a> dan na 1 minuut. Na een lichte opwarmset is het een maximum, omdat die je nauwelijks vermoeit. Dat laatste is een vuistregel, geen onderzoeksresultaat.</p><p><b>Zware single (potentiatie).</b> Eén rep op 93% van je maximum en daarna 6 minuten rust gaf bij <a href="https://jhk.termedia.pl/Post-Activation-Performance-Enhancement-as-a-Strategy-nto-Improve-Bench-Press-Performance,162958,0,2.html" style="color:inherit">14 getrainde mannen</a> ongeveer 1 rep extra bij bankdrukken. Bij <a href="https://peerj.com/articles/17347" style="color:inherit">squats over 3 sets</a> was het totaal niet aantoonbaar hoger. Met 85% of meer en hooguit 4 minuten rust werd de prestatie bij een explosieve worp <a href="https://pmc.ncbi.nlm.nih.gov/articles/PMC7844331" style="color:inherit">gemiddeld juist iets slechter</a>. Daarom is de rust hier een minimum en staat de single standaard uit.</p>
   <p>Kwam er 5 keer op rij geen betere set, dan zit een oefening vast. De app stelt dan voor om andere reps te proberen. Een lichtere week staat er bewust niet bij: in <a href="https://pubmed.ncbi.nlm.nih.gov/38274324/" style="color:inherit">een studie van 9 weken</a> gaf een week rust halverwege niet meer spiergroei, en iets minder krachtwinst in de benen.</p>
   <p>Partials aan het einde van een set tellen mee als extra trainingsvolume. Doe je er evenveel als reps, dan telt de set als ${f(1+c.pw/100)} set. In een studie van 10 weken groeide de kuit 9,6% met partials na falen en 6,7% zonder. In een andere studie gaf de helft van de sets, aangevuld met partials, evenveel groei als alle sets zonder. Dat is alleen gemeten bij kuiten van ongetrainde mannen, dus de app telt partials voorzichtig: voor ${f(c.pw)}%.</p><p>Het weekdoel is ${f(c.goal)} tot ${f(c.goalHi)} directe sets per spier, bijvoorbeeld 2 trainingen van 2 tot 4 sets. In een analyse van 67 studies was ongeveer 4 sets per week genoeg voor meetbare spiergroei, waarbij een indirecte set half telt. Tot 10 sets leverde elke set het meeste op. Meer kan nog iets extra geven, maar steeds minder per set.</p>
@@ -1144,7 +1170,7 @@ function panel(e,i,w){
   <p class="sm" id="shift" role="status">${shift(e,w,g)}</p>
   <button class="wide" data-a="addSet">+ Set</button>
   <label>Notitie<textarea id="enote" data-i="enote" rows="2" placeholder="Hoe ging het vandaag?">${esc(e.note||'')}</textarea></label>
-  <div class="tools"><button data-a="fix">Vaste notitie</button><button data-a="exhist">Historie</button><button data-a="pick" data-for="swap">Vervang</button><button data-a="edel">Haal weg</button></div></div>`;
+  <div class="tools"><button data-a="fix">Vaste notitie</button><button data-a="steps">Stapjes</button><button data-a="exhist">Historie</button><button data-a="pick" data-for="swap">Vervang</button><button data-a="edel">Haal weg</button></div></div>`;
 }
 /* Een gewijzigde oude training niet ongemerkt weggooien. */
 const leaveEdit=fn=>!eq(clean(edit),clean(getW(edit.id)?{...copy(getW(edit.id)),entries:copy(getW(edit.id).entries).map(e=>({...e,sets:e.sets.map(s=>({...s,done:true}))}))}:edit))?ask('Wijzigingen niet bewaren?','Niet bewaren',fn):fn();
@@ -1372,6 +1398,9 @@ sdel:d=>{cur().entries[open].sets.splice(d.n,1);changed();shut();render()},
 edel:()=>{const w=cur(),e=w.entries[open],fn=()=>{w.entries.splice(open,1);open=-1;changed();render()};e.sets.some(s=>s.done)?ask(`${esc(nameOf(e))} weghalen?`,'Weghalen',fn,'De ingevulde sets van vandaag verdwijnen.'):fn()},
 exhist:()=>{const w=cur(),e=w.entries[open],h=past(e.exId,undefined,w.start,w.id).slice(0,12);sheet(`<h3>${esc(nameOf(e))}</h3>${h.length?`<ul class="list">${h.map(s=>`<li style="padding:12px 0"><b>${day(s.w.start)}${varName(s.e)?', '+esc(varName(s.e)):''}</b><br>${lines(s.sets)}${s.e.note?`<br><span class="soft">${esc(s.e.note)}</span>`:''}</li>`).join('')}</ul>`:'<p>Je hebt deze oefening nog niet eerder gedaan.</p>'}<button class="wide" data-a="shut">Sluiten</button>`)},
 newVar:d=>{varFor=d.for;sheet('<h3>Nieuwe uitvoering</h3><input id="nv" placeholder="Bijvoorbeeld cable cuff" autocomplete="off" aria-label="Naam uitvoering"><button class="pri wide" data-a="varOk">Toevoegen</button>');$('#nv').focus()},
+steps:()=>{const e=cur().entries[open],o=stepAt(e),u=[...new Set(past(e.exId,e.varId||null).slice(0,40).flatMap(p=>p.sets.map(s=>s.kg)).filter(Boolean))].sort((a,b)=>a-b).slice(-14);
+  sheet(`<h3>Stapjes in kg</h3><p>Voor ${esc(nameOf(e))}${varName(e)?', '+esc(varName(e)):''}.</p><div class="chips">${[1.25,2.5,5,7,10].map(k=>`<button data-a="stepOk" data-s="${k}" aria-pressed="${ladder(e).list?false:ladder(e).step===k}">${f(k)}</button>`).join('')}</div><label style="margin-top:14px">Andere stap, of alle gewichten<input id="stp" value="${stepText(o)}" placeholder="Bijvoorbeeld 86 93 100 107" autocomplete="off"></label><p class="soft sm" style="margin-top:6px">${u.length?`In je log staan: ${u.map(k=>f(k)).join(', ')} kg.`:''} Leeg betekent: je algemene instelling.</p><p class="sm" id="smsg" role="alert"></p><button class="pri wide" data-a="stepOk">Bewaren</button><button class="wide" data-a="shut">Annuleren</button>`)},
+stepOk:d=>{const e=cur().entries[open],x=S.ex[e.exId];if(!x)return shut();const o=e.varId&&(x.vars||[]).find(v=>v.id===e.varId)||x,m=setStep(o,d.s?f(+d.s):$('#stp').value);if(m)return $('#smsg').textContent=m;put('ex',x);shut();render()},
 fix:()=>{const e=cur().entries[open];sheet(`<h3>Vaste notitie</h3><p class="soft sm">Je ziet hem elke keer bij ${esc(nameOf(e))}${varName(e)?', '+esc(varName(e)):''}.</p><textarea id="fx" rows="3" placeholder="Bijvoorbeeld: stoel op 4, brede greep" aria-label="Vaste notitie">${esc(fixOf(e))}</textarea><button class="pri wide" data-a="fixOk">Bewaren</button><button class="wide" data-a="shut">Annuleren</button>`)},
 fixOk:()=>{const e=cur().entries[open],o=fixAt(e),t=$('#fx').value.trim();if(o){if(t)o.fix=t;else delete o.fix;put('ex',S.ex[e.exId])}shut();render()},
 varOk:()=>{const n=$('#nv').value.trim();if(!n)return $('#nv').focus();const e=varFor==='entry'?cur().entries[open]:null,x=S.ex[e?e.exId:V.id];if(!x)return shut();x.vars??=[];let v=x.vars.find(v=>v.name.toLowerCase()===n.toLowerCase());if(!v){v={id:uid(),name:n};x.vars.push(v);put('ex',x)}if(e){e.varId=v.id;changed()}shut();render()},
@@ -1413,7 +1442,7 @@ set:(v,d)=>{const s=cur().entries[open].sets[d.n],n=num(v);s[d.k]=n!=null&&d.k!=
   changed();patch()},
 q:v=>{q=v;$('#picks').innerHTML=pickList()},
 xname:v=>{const x=S.ex[V.id];if(v.trim()){x.name=v.trim();put('ex',x)}},
-xnum:(v,d)=>{const x=S.ex[V.id],n=num(v);if(!n)delete x[d.k];else x[d.k]=d.k==='rest'?Math.max(5,Math.min(959,Math.round(n))):n;put('ex',x)},
+xnum:(v,d)=>{const x=S.ex[V.id],n=num(v);if(d.k==='step')delete x.kgs;if(!n)delete x[d.k];else x[d.k]=d.k==='rest'?Math.max(5,Math.min(959,Math.round(n))):n;put('ex',x)},
 vname:(v,d)=>{const x=S.ex[V.id];if(v.trim()){x.vars[d.n].name=v.trim();put('ex',x)}},
 cnum:(v,d)=>{const n=num(v);if(n==null||(d.k!=='pw'&&!n))delete S.cfg[d.k];else S.cfg[d.k]=d.k==='pct'?Math.min(10,n):d.k==='pw'?Math.min(100,n):n;if(d.k==='pw')S.cfg.pwv=1;queue('state/settings',copy(S.cfg))}
 };
@@ -1427,6 +1456,7 @@ document.addEventListener('change',e=>{const c=e.target.dataset.c,v=e.target.val
   if(c==='yr'){V.y=v;render()}
   if(c==='hn'){V.nm=v;shown=40;render()}
   if(c==='xva'){V.va=v;render()}
+  if(c==='vstep'){const x=S.ex[V.id],o=x?.vars?.[+e.target.dataset.n];if(o){const m=setStep(o,v);$('#vmsg').textContent=m&&`${o.name}: ${m}`;if(!m)put('ex',x)}}
   if(c==='xmus'){const x=S.ex[V.id],[m,...b]=[0,1,2].map(i=>$('#xm'+i).value);if(m)x.muscle=m;x.sec=[...new Set(b)].filter(k=>k&&k!==x.muscle);put('ex',x);render()}});
 
 /* ---------- Start ---------- */
