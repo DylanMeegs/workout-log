@@ -91,6 +91,7 @@ label>*{margin-top:4px;color:var(--ink)}
 #rest>i{position:absolute;left:0;top:0;height:4px;width:100%;transform-origin:left;background:var(--blue)}
 #rest>div{display:grid;grid-template-columns:56px 52px minmax(0,1fr) 52px 56px;gap:4px;max-width:720px;margin:auto;padding:8px 8px 6px;align-items:center}
 #rest button{background:none;color:inherit;min-height:56px;padding:0;display:grid;place-items:center;user-select:none;-webkit-user-select:none;touch-action:manipulation}
+#rk{font-size:14px;text-align:center;padding:8px 16px 0;margin-bottom:-6px}#rk:empty{display:none}
 #rest svg{width:28px;height:28px;fill:currentColor}
 #rest .time{font:700 40px/1 var(--head);font-variant-numeric:tabular-nums}
 #rest.over{background:#c8201f;color:#fff}#rest.over>i{background:#fff}
@@ -118,6 +119,8 @@ p.fix{white-space:pre-line;border-left:3px solid var(--blue);padding-left:10px}
 .adv button:not(.pri){background:var(--bg)}
 .adv b{display:block;font:700 21px/1.15 var(--head)}
 .sets{display:grid;grid-template-columns:40px repeat(3,minmax(0,1fr)) 48px;gap:8px}
+.sets .wr{grid-column:1/-1;font-size:14px;color:var(--soft);margin:-4px 0 4px 48px}
+.wu{list-style:none;margin:12px 0;padding:0}.wu li{display:grid;grid-template-columns:1fr 1.3fr;gap:12px;padding:10px 0;border-top:1px solid var(--line)}.lnk{background:none;padding:0;min-height:0;text-decoration:underline;font:inherit;color:inherit}
 .sets>span{font-size:14px;color:var(--soft);text-align:center}
 .sets input{text-align:center;font:700 22px/1 var(--head);height:50px;padding:4px}
 .sets button{padding:0;height:50px}
@@ -142,7 +145,7 @@ dialog::backdrop{background:#000a}
 <main id="view"><p style="padding-top:24px">Laden…</p></main>
 <div id="sync" role="status"></div>
 <nav id="nav" aria-label="Hoofdmenu"><div></div></nav>
-<div id="rest" role="group" aria-label="Rusttimer" hidden><i></i><div>
+<div id="rest" role="group" aria-label="Rusttimer" hidden><i></i><p id="rk"></p><div>
 <button data-a="tReset" aria-label="Terug naar het begin"><svg viewBox="0 0 24 24"><path d="M5 5h3v14H5zM20 5v14L9 12z"/></svg></button>
 <button data-t="-1" aria-label="Een seconde minder"><svg viewBox="0 0 24 24"><path d="M5 10.5h14v3H5z"/></svg></button>
 <button data-a="tPick" class="time" aria-label="Rusttijd aanpassen">0:00</button>
@@ -599,6 +602,52 @@ function stuckSheet(){
   <button class="wide" data-a="pick" data-for="swap">Kies een andere oefening</button>
   <button class="wide" data-a="stCalm">Zo doorgaan</button>`);
 }
+/* ---------- Opwarmen ----------
+   Per oefening: zwaarte (1 licht, 2 gemiddeld, 3 zwaar) en coördinatie (1 vaste baan, 2 gemiddeld, 3 lastig). De eerste regel die past geldt. */
+const HEAVY=[[/hip.?(ab|ad)duct|sus machine/i,1,1],[/romanian|stiff|good morning|deadlift/i,3,3],[/hack|leg press|pendulum/i,3,2],[/squat|lunge|step.?up/i,3,3],[/hip thrust/i,3,2],[/bent.?over|t-?bar|barbell row/i,3,3],
+  [/(bench|chest|shoulder|overhead|military).*press/i,3,2],[/pull-?up|chin-?up|dips?\b|push-?up/i,2,2],[/jm press|skull|\brows?\b|pull-?down|leg extension/i,2,1],[/fly|pec deck|curl|raise|extension|push-?down|kickback|pull-?over|shrug|face pull/i,1,1]];
+const HEAVYN=['','Licht','Gemiddeld','Zwaar'];
+function heft(x){
+  const m=HEAVY.find(h=>h[0].test(x.name)),n=(x.sec||[]).length;
+  return{load:x.heavy||m?.[1]||(n>1?3:n?2:1),coord:m?.[2]||(n>1?2:1)};
+}
+/* Wat is al warm? Een directe set voor de hoofdspier telt 1, een indirecte half. Alleen gedane sets van vandaag. */
+function warmth(e,w){
+  const m=exOf(e.exId).muscle;let t=0;
+  for(const o of w.entries){if(o===e)continue;const x=exOf(o.exId),n=o.sets.filter(s=>s.done&&!s.warm).length;t+=x.muscle===m?n:secOf(x).includes(m)?n/2:0}
+  return t;
+}
+const REST={3:180,2:120,1:120};
+function warmPlan(e,w,pap){
+  const x=exOf(e.exId),{a,p}=ghosts(e,w),kg=e.sets.find(s=>!s.warm)?.kg??a?.sets[0].kg;if(!kg||!x.muscle)return null;
+  const{load,coord}=heft(x),t=warmth(e,w),heat=t>=1?2:t>0?1:0;
+  let n=heat===0?load:heat===1?load-1:load===3?(coord===3?2:1):0;
+  const single=p?Math.round(Math.max(...p.sets.map(e1))*.92/Math.max(2.5,cfg().step))*Math.max(2.5,cfg().step):0,can=load===3&&single>kg&&past(e.exId,e.varId||null).length>=8;
+  if(x.muscle==='Buikspieren'&&!x.heavy)n=0;
+  if(pap&&can)n=Math.max(n,2);
+  const step=Math.max(2.5,x.step??cfg().step),rnd=q=>Math.max(step,Math.round(kg*q/step)*step),last={3:120,2:90,1:60}[load];
+  const l=({0:[],1:[[.75,4]],2:[[.55,6],[.75,4]],3:[[.4,8],[.6,5],[.8,3]]}[n]).map(([q,reps],i)=>i===n-1?{kg:rnd(q),reps,rest:last,kind:'last'}:{kg:rnd(q),reps,rest:60,kind:'light'}).filter(z=>z.kg<kg);
+  if(pap&&can)l.push({kg:single,reps:1,rest:360,kind:'pap'});
+  const m=x.muscle.toLowerCase();
+  return{l,load,coord,heat,can,single,kg,m,why:`${['','Lichte','Gemiddeld zware','Zware'][load]} oefening${coord===3?', lastig om goed uit te voeren':''}. `+(heat===2?`Je bent al warm door eerdere sets voor ${m}.${n?(coord===3?' Oefen de beweging nog wel even.':' Eén set om aan het gewicht te wennen is genoeg.'):''}`:heat===1?`Je hebt ${m} vandaag al een beetje gebruikt, dus één set minder.`:`Je hebt vandaag nog niets gedaan voor ${m}.`)};
+}
+const KIND={light:['Maximaal','begin eerder als je klaar bent'],last:['Minimaal','zo begin je fris aan je eerste werkset'],pap:['Minimaal','korter kan je werkset slechter maken'],work:['Minimaal','langer rusten mag']};
+const mins=s=>s%60?mmss(s)+' min':s/60+' min';
+let papOn=false;
+function warmSheet(){
+  const w=cur(),e=w.entries[open],o=warmPlan(e,w,papOn);if(!o)return;const x=exOf(e.exId),rest=x.rest||cfg().rest,ad=REST[o.load];
+  sheet(`<h3>Opwarmen voor ${esc(x.name)}</h3><p>${esc(o.why)}</p>
+  ${o.l.length?`<ol class="wu">${o.l.map(s=>`<li><b>${f(s.kg)} kg × ${s.reps}</b><span>${KIND[s.kind][0]} ${mins(s.rest)} rust<br><span class="soft sm">${KIND[s.kind][1]}</span></span></li>`).join('')}<li><b>${f(o.kg)} kg, werkset</b><span>Minimaal ${mins(ad)} rust<br><span class="soft sm">langer rusten mag</span></span></li></ol>`:'<p class="soft">Je kunt meteen met je werkset beginnen.</p>'}
+  ${o.can?`<label class="chk"><input type="checkbox" data-c="pap" ${papOn?'checked':''}>Zware single erbij: 1 × ${f(o.single)} kg</label><p class="soft sm">Ongeveer 92% van je geschatte maximum, dus zwaarder dan je werkset. Bij 14 getrainde mannen gaf dat met 6 minuten rust ongeveer 1 rep extra op de eerste set. Bij hooguit 4 minuten rust viel het voordeel in ander onderzoek weg. Doe dit alleen als je de beweging goed beheerst en veilig kunt stoppen.</p>`:''}
+  ${o.l.length?`<button class="pri wide" data-a="warmAdd">${o.l.length===1?'Opwarmset':o.l.length+' opwarmsets'} toevoegen</button>`:''}
+  ${rest<ad?`<button class="wide" data-a="restEx" data-s="${ad}">Rust na werksets naar ${mins(ad)}</button><p class="soft sm">Nu staat je timer hier op ${mins(rest)}.</p>`:''}<button class="wide" data-a="shut">Sluiten</button>`);
+}
+/* Kort regeltje in de training zelf. */
+function warmRow(e,w){
+  if(w!==S.active||e.sets.some(s=>s.done||s.warm))return'';
+  const o=warmPlan(e,w,false);if(!o)return'';
+  return o.l.length?`<button class="wide" data-a="warmup">Opwarmen: ${o.l.length} ${o.l.length===1?'set':'sets'}</button>`:`<p class="soft sm">Opwarmen hoeft niet${o.heat===2?', je bent al warm':''}.${o.can?' <button class="lnk" data-a="warmup">Bekijk</button>':''}</p>`;
+}
 /* Kortere training: ongeveer 60% van de sets. Eerst extra sets eraf, daarna oefeningen waarvan de spier al aan de beurt komt. */
 function shorter(w){
   const e=w.entries.map((e,i)=>({i,done:e.sets.filter(s=>s.done).length,n:e.sets.filter(s=>!s.warm).length,warm:e.sets.filter(s=>s.warm).length,m:exOf(e.exId).muscle})),sum=()=>e.reduce((t,x)=>t+x.n,0),from=sum(),goal=Math.max(1,Math.ceil(from*.6));
@@ -909,7 +958,7 @@ exercise(){
   (vs.length?`<label>Uitvoering<select id="xva" data-c="xva"><option value="">Zonder uitvoering</option>${varsOf(x).map(v=>`<option value="${v.id}" ${v.id===V.va?'selected':''}>${esc(v.name)}</option>`).join('')}</select></label>`:'')+
   (h.length?`<h2>Geschatte kracht (1RM)</h2><div class="chart"><svg id="chart" role="img" aria-label="Verloop van je geschatte 1RM"></svg><output></output></div><h2>Vorige keren</h2><ul class="list">${h.slice(0,30).map((s,i)=>`<li><button class="item" data-a="detail" data-id="${s.w.id}"><span><b>${day(s.w.start)}</b>${lines(s.sets)}${s.e.note?`<br><span class="soft">${esc(s.e.note)}</span>`:''}</span>${tag(h[i+1]?compare(s.sets,h[i+1].sets):null,h[i+1],h[i+1]?parts(s.sets)-parts(h[i+1].sets):0)}</button></li>`).join('')}</ul>`:'<p style="margin-top:16px">Nog niet gedaan met deze uitvoering.</p>')+
   `<h2>Uitvoeringen</h2><ul class="list">${vs.map((v,i)=>`<li class="row" style="padding:8px 0"><input class="g" id="v${v.id}" data-i="vname" data-n="${i}" value="${esc(v.name)}" aria-label="Naam uitvoering"><button data-a="vdel" data-n="${i}">Weg</button></li>`).join('')}</ul><button class="wide" style="margin-top:12px" data-a="newVar" data-for="exercise">+ Uitvoering</button>
-  <h2>Instellingen</h2><div class="stack"><label>Naam<input id="xname" data-i="xname" value="${esc(x.name)}"></label>${musForm(x,i=>`data-c="xmus" data-n="${i}" id="xm${i}"`)}<div class="two">${fld('lo','Reps vanaf',c.lo)}${fld('hi','Reps tot',c.hi)}${fld('step','Kleinste stap in kg',c.step)}${fld('rest','Rusttijd in seconden',c.rest)}</div><p class="soft sm">Leeg betekent: je algemene instelling.</p><button class="wide" data-a="xoff">${x.off?'Weer gebruiken':'Deze oefening doe ik niet meer'}</button><button class="warn" data-a="xremove">Oefening verwijderen</button></div>`;
+  <h2>Instellingen</h2><div class="stack"><label>Naam<input id="xname" data-i="xname" value="${esc(x.name)}"></label>${musForm(x,i=>`data-c="xmus" data-n="${i}" id="xm${i}"`)}<div class="two">${fld('lo','Reps vanaf',c.lo)}${fld('hi','Reps tot',c.hi)}${fld('step','Kleinste stap in kg',c.step)}${fld('rest','Rusttijd in seconden',c.rest)}</div><p class="soft sm">Leeg betekent: je algemene instelling.</p><label>Zwaarte, voor je opwarmsets<select id="xheavy" data-c="xheavy"><option value="">Automatisch (${HEAVYN[heft({...x,heavy:0}).load].toLowerCase()})</option>${[3,2,1].map(n=>`<option value="${n}" ${x.heavy===n?'selected':''}>${HEAVYN[n]}</option>`).join('')}</select></label><button class="wide" data-a="xoff">${x.off?'Weer gebruiken':'Deze oefening doe ik niet meer'}</button><button class="warn" data-a="xremove">Oefening verwijderen</button></div>`;
 },
 settings(){
   const c=cfg(),fld=(k,l)=>`<label>${l}<input id="c${k}" data-i="cnum" data-k="${k}" inputmode="decimal" value="${f(S.cfg[k])}" placeholder="${f(DEF[k])}"></label>`;
@@ -918,6 +967,7 @@ settings(){
   <h2>Back-up en health dashboard</h2>${dashBox(true)}${LINK.url?`<p class="soft sm" style="margin-top:8px">Na elke training en wijziging gaat er een back-up naar de map Workout app in je Google Drive, en een export naar Workout log exports voor je health dashboard.</p>${ready.v===1?`<div class="stack" style="margin-top:12px"><p>De app kan ook je herstel van vandaag uit het health dashboard tonen. Daarvoor moet je het Google-script één keer bijwerken:</p><ol class="steps"><li>Kopieer de nieuwe code.<br><button data-a="copyCode" style="margin-top:6px">Code kopiëren</button></li><li>Open <a href="https://script.google.com/home" target="_blank" rel="noopener" style="color:inherit">je Google-scripts</a>, kies het script van de workout app, vervang alle code en bewaar.</li><li>Kies Implementeren, Implementaties beheren, het potlood, bij Versie Nieuwe versie, en Implementeren. De link blijft gelijk.</li></ol><button class="wide" data-a="readyTry">Controleren</button></div>`:''}<div class="tools" style="margin-top:12px"><button data-a="unlink">Ontkoppelen</button></div>`:`<p style="margin:12px 0">Koppel de app aan je eigen Google Drive. Dat doe je één keer.</p><ol class="steps"><li>Kopieer de code.<br><button data-a="copyCode" style="margin-top:6px">Code kopiëren</button></li><li>Open <a href="https://script.google.com/home/projects/create" target="_blank" rel="noopener" style="color:inherit">een nieuw Google-script</a>, vervang alles door de code en bewaar.</li><li>Kies Implementeren, Nieuwe implementatie, type Web-app. Uitvoeren als: ik. Toegang: iedereen. Geef toestemming.</li><li>Kopieer de link van de web-app en plak hem hier. Deel hem met niemand.</li></ol><label style="margin-top:12px">Link van de web-app<input id="lurl" inputmode="url" autocomplete="off" placeholder="https://script.google.com/macros/s/…/exec"></label><p id="lmsg" class="sm" role="status" style="margin:8px 0"></p><button class="pri wide" data-a="link">Koppelen</button>`}
   <div class="tools" style="margin-top:12px"><button data-a="saveFile">Back-up als bestand</button><button data-a="openFile">Bestand terugzetten</button></div>
   <h2>Zo werkt het advies</h2><div class="stack"><p>Eerst komen er reps bij, daarna gewicht. Haal je in elke set ${c.hi} volledige reps, dan gaat het gewicht ongeveer ${f(c.pct)}% omhoog, afgerond op stappen van ${f(c.step)} kg. Anders blijft het gewicht staan en probeer je een rep meer.</p><p>De Amerikaanse sportartsenvereniging ACSM adviseert 2 tot 10% erbij zodra je 1 tot 2 reps boven je doel komt. In een studie van 8 weken gaf meer reps doen ongeveer evenveel spiergroei als meer gewicht pakken.</p><p>De volgende training volgt je vaste trainingsdagen, die je per routine instelt. Heb je er deze week een gemist, dan haal je die eerst in. Je krijgt nooit twee keer achter elkaar dezelfde training, en de dag erna ook niet een die voor de helft of meer hetzelfde traint.</p><p>De trend per spier is de gemiddelde verandering van je beste set per oefening en uitvoering, over 12 weken. In je eigen log kostte elke eerdere set voor dezelfde spier ongeveer 1% kracht. Daar corrigeert de app voor. Een proefje vergelijkt je niveau tijdens de proef met dezelfde tijd ervoor. Vier weken is kort, dus alleen een groot verschil is duidelijk te zien.</p><p>Beter of minder is het gemiddelde verschil per set in geschatte 1RM: gewicht × (1 + reps / 30). Alleen volledige reps tellen daarin mee. Zijn gewicht en reps gelijk, dan zie je of je meer of minder partials deed. Alleen dezelfde uitvoering wordt vergeleken.</p>
+  <p><b>Opwarmen.</b> Hoe zwaarder de oefening en hoe minder je de spier vandaag hebt gebruikt, hoe meer opwarmsets: 0 tot 3, oplopend van 40 naar 80% van je werkgewicht. Een oefening die lastig is om goed uit te voeren krijgt er een extra als je al warm bent. De indeling in zwaar, gemiddeld en licht is een inschatting van de app, want vermoeidheid van je zenuwstelsel is per oefening <a href="https://pmc.ncbi.nlm.nih.gov/articles/PMC4723165/" style="color:inherit">nauwelijks gemeten</a>. Je past hem per oefening aan. Verwacht er geen wonderen van: in <a href="https://sportrxiv.org/index.php/server/preprint/view/559" style="color:inherit">een studie met 29 getrainde mensen</a> deden ze met 0, 1 of 2 opwarmsets ongeveer evenveel reps.</p><p><b>Rusttijden.</b> Tussen werksets is de tijd een minimum: na 3 of 5 minuten haal je <a href="https://pubmed.ncbi.nlm.nih.gov/21993029/" style="color:inherit">meer reps</a> dan na 1 minuut. Na een lichte opwarmset is het een maximum, omdat die je nauwelijks vermoeit. Dat laatste is een vuistregel, geen onderzoeksresultaat.</p><p><b>Zware single (potentiatie).</b> Eén rep op 93% van je maximum en daarna 6 minuten rust gaf bij <a href="https://jhk.termedia.pl/Post-Activation-Performance-Enhancement-as-a-Strategy-nto-Improve-Bench-Press-Performance,162958,0,2.html" style="color:inherit">14 getrainde mannen</a> ongeveer 1 rep extra bij bankdrukken. Bij <a href="https://peerj.com/articles/17347" style="color:inherit">squats over 3 sets</a> was het totaal niet aantoonbaar hoger. Met 85% of meer en hooguit 4 minuten rust werd de prestatie bij een explosieve worp <a href="https://pmc.ncbi.nlm.nih.gov/articles/PMC7844331" style="color:inherit">gemiddeld juist iets slechter</a>. Daarom is de rust hier een minimum en staat de single standaard uit.</p>
   <p>Kwam er 5 keer op rij geen betere set, dan zit een oefening vast. De app stelt dan voor om andere reps te proberen. Een lichtere week staat er bewust niet bij: in <a href="https://pubmed.ncbi.nlm.nih.gov/38274324/" style="color:inherit">een studie van 9 weken</a> gaf een week rust halverwege niet meer spiergroei, en iets minder krachtwinst in de benen.</p>
   <p>Partials aan het einde van een set tellen mee als extra trainingsvolume. Doe je er evenveel als reps, dan telt de set als ${f(1+c.pw/100)} set. In een studie van 10 weken groeide de kuit 9,6% met partials na falen en 6,7% zonder. In een andere studie gaf de helft van de sets, aangevuld met partials, evenveel groei als alle sets zonder. Dat is alleen gemeten bij kuiten van ongetrainde mannen, dus de app telt partials voorzichtig: voor ${f(c.pw)}%.</p><p>Het weekdoel is ${f(c.goal)} tot ${f(c.goalHi)} directe sets per spier, bijvoorbeeld 2 trainingen van 2 tot 4 sets. In een analyse van 67 studies was ongeveer 4 sets per week genoeg voor meetbare spiergroei, waarbij een indirecte set half telt. Tot 10 sets leverde elke set het meeste op. Meer kan nog iets extra geven, maar steeds minder per set.</p>
   <p class="soft sm"><a href="https://sportrxiv.org/index.php/server/preprint/view/460" style="color:inherit">Pelland e.a.</a>, <a href="https://pmc.ncbi.nlm.nih.gov/articles/PMC11847862/" style="color:inherit">Larsen e.a., 2025</a>, <a href="https://ro.ecu.edu.au/ecuworks2022-2026/7935" style="color:inherit">studie met gelijk volume</a>, <a href="https://pubmed.ncbi.nlm.nih.gov/19204579/" style="color:inherit">ACSM, 2009</a> en <a href="https://peerj.com/articles/14142" style="color:inherit">Plotkin e.a., 2022</a></p></div>`;
@@ -972,7 +1022,8 @@ function panel(e,i,w){
   return`<div class="body"><div class="row" style="align-items:end"><label class="g">Uitvoering<select id="evar" data-c="evar"><option value="">Kies uitvoering</option>${vs.map(v=>`<option value="${v.id}" ${v.id===e.varId?'selected':''}>${esc(v.name)}</option>`).join('')}</select></label><button data-a="newVar" data-for="entry" aria-label="Nieuwe uitvoering" style="width:50px;font-size:22px;padding:0">+</button></div>
   ${fixOf(e)?`<p class="sm fix"><b>Vast:</b> ${esc(fixOf(e))}</p>`:''}
   <div class="adv">${a?`<b>Doel: ${advHead(a)}</b><p class="sm">${a.why}</p><p class="sm soft" style="margin-top:6px">Vorige keer (${day(p.w.start)}): ${lines(p.sets)}${p.e.note?`. ${esc(p.e.note)}`:''}</p>`:`<p class="sm">Eerste keer${e.varId?' met deze uitvoering':''}. Kies een gewicht waarmee je ${x.lo??cfg().lo} tot ${x.hi??cfg().hi} reps haalt. Daarna krijg je hier een doel.</p>`}${w===S.active&&S.cfg.tr&&!trOver(S.cfg.tr)&&x.muscle===S.cfg.tr.m?`<p class="sm" style="margin-top:6px">Proefje, dag ${trDay(S.cfg.tr)} van ${S.cfg.tr.days}: ${e.exId===S.cfg.tr.ex?does(S.cfg.tr.kind,esc(x.name))+'. ':''}Blijf bij dezelfde uitvoering.</p>`:''}${(st=>st?`<p class="sm" style="margin-top:8px">Al ${st.n} keer geen betere set (${st.days} dagen).</p><button data-a="stuck" style="margin-top:8px">Wat kan ik doen?</button>`:'')(w===S.active&&stuck(e,w.start,w.id))}</div>
-  <div class="sets"><span>Set</span><span>Kg</span><span>Reps</span><span>Partials</span><span></span>${e.sets.map((s,j)=>{if(!s.warm)n++;const G=g[j]||{};return`<button data-a="setmenu" data-n="${j}" aria-label="Opties voor set ${j+1}">${s.warm?'W':n}</button>${['kg','reps','part'].map(k=>`<input id="s${j}${k}" data-i="set" data-n="${j}" data-k="${k}" inputmode="${k==='kg'?'decimal':'numeric'}" autocomplete="off" aria-label="${{kg:'Kilo',reps:'Reps',part:'Partials'}[k]} set ${j+1}" value="${f(s[k])}" placeholder="${k==='part'?ph(s,G):f(G[k])}">`).join('')}<button class="ok" data-a="done" data-n="${j}" aria-pressed="${!!s.done}" aria-label="Set ${j+1} klaar"><svg viewBox="0 0 24 24"><path d="M4 12l6 6L20 6"/></svg></button>`}).join('')}</div>
+  ${warmRow(e,w)}
+  <div class="sets"><span>Set</span><span>Kg</span><span>Reps</span><span>Partials</span><span></span>${e.sets.map((s,j)=>{if(!s.warm)n++;const G=(s.warm?s.plan:g[j])||{};return`<button data-a="setmenu" data-n="${j}" aria-label="Opties voor set ${j+1}">${s.warm?'W':n}</button>${['kg','reps','part'].map(k=>`<input id="s${j}${k}" data-i="set" data-n="${j}" data-k="${k}" inputmode="${k==='kg'?'decimal':'numeric'}" autocomplete="off" aria-label="${{kg:'Kilo',reps:'Reps',part:'Partials'}[k]} set ${j+1}" value="${f(s[k])}" placeholder="${k==='part'?ph(s,G):f(G[k])}">`).join('')}<button class="ok" data-a="done" data-n="${j}" aria-pressed="${!!s.done}" aria-label="Set ${j+1} klaar"><svg viewBox="0 0 24 24"><path d="M4 12l6 6L20 6"/></svg></button>${s.warm&&s.plan?`<p class="wr">${s.plan.kind==='pap'?'Zware single. ':''}Daarna ${KIND[s.plan.kind][0].toLowerCase()} ${mins(s.plan.rest)} rust</p>`:''}`}).join('')}</div>
   <button class="wide" data-a="addSet">+ Set</button>
   <label>Notitie<textarea id="enote" data-i="enote" rows="2" placeholder="Hoe ging het vandaag?">${esc(e.note||'')}</textarea></label>
   <div class="tools"><button data-a="fix">Vaste notitie</button><button data-a="exhist">Historie</button><button data-a="pick" data-for="swap">Vervang</button><button data-a="edel">Haal weg</button></div></div>`;
@@ -1025,14 +1076,17 @@ function chart(){
 const TK='workoutlog.timer',mmss=s=>Math.floor(s/60)+':'+p2(s%60);
 let T={end:0,left:null},tickT=0,ac=null,beeps=[],lock=null;
 try{Object.assign(T,JSON.parse(localStorage.getItem(TK)||'{}'))}catch{}
-const restEx=()=>{const w=S.active,e=w&&V.v==='workout'?w.entries[open]:null,x=e&&S.ex[e.exId];return x?.rest?x:null},restNow=()=>restEx()?.rest??cfg().rest;
+/* De laatst gedane set van de open oefening. Was dat een opwarmset uit het plan, dan geldt de rust van die set. */
+const lastSet=()=>{const w=S.active,e=w&&V.v==='workout'?w.entries[open]:null;return e?.sets.filter(s=>s.done).at(-1)},restWarm=()=>{const s=lastSet();return s?.warm&&s.plan?s.plan:null};
+const restKind=()=>{const s=lastSet();return!s?null:s.warm?(s.plan?KIND[s.plan.kind]:null):KIND.work};
+const restEx=()=>{const w=S.active,e=w&&V.v==='workout'?w.entries[open]:null,x=e&&S.ex[e.exId];return x?.rest?x:null},restNow=()=>restWarm()?.rest??restEx()?.rest??cfg().rest;
 const full=()=>restNow()*1000,leftMs=()=>T.end?Math.max(0,T.end-Date.now()):T.left??full();
 let nT=0;
 /* Wat er na de rust komt, voor in de melding: eerst de open oefening, dan de volgende met sets over. */
 function nextSet(){
   const w=S.active;if(!w)return'';
   const i=Math.max(0,open),l=[...w.entries.slice(i),...w.entries.slice(0,i)],e=l.find(e=>e.sets.some(s=>!s.done));if(!e)return'Alle sets zijn klaar';
-  const j=e.sets.findIndex(s=>!s.done),s=e.sets[j],g=ghosts(e,w).g[j],kg=s.kg??g?.kg,reps=s.reps??g?.reps;
+  const j=e.sets.findIndex(s=>!s.done),s=e.sets[j],g=s.warm?s.plan:ghosts(e,w).g[j],kg=s.kg??g?.kg,reps=s.reps??g?.reps;
   return`${nameOf(e)}, ${s.warm?'opwarmset':'set '+e.sets.slice(0,j+1).filter(x=>!x.warm).length}${reps?': '+(kg?f(kg)+' kg × ':'')+reps:''}`;
 }
 /* De Android-app telt zelf af in de melding. Hij krijgt alleen door wanneer de rust voorbij is, of dat de timer stopt. */
@@ -1082,13 +1136,14 @@ function tick(){
   }
   const ms=leftMs(),el=$('#rest'),txt=mmss(Math.ceil(ms/1000)),b=el.querySelector('.time');
   if(b.textContent!==txt)b.textContent=txt;
+  const k=restKind(),kt=k?`${k[0]}, ${k[1]}`:'',kl=$('#rk');if(kl.textContent!==kt)kl.textContent=kt;
   el.classList.toggle('over',!T.end&&ms===0);
   el.firstElementChild.style.transform=`scaleX(${Math.min(1,ms/full())})`;
   const p=el.querySelector('[data-a=tPlay]'),l=T.end?'Pauze':'Start';
   if(p.getAttribute('aria-label')!==l||!p.querySelector('path').hasAttribute('d')){p.setAttribute('aria-label',l);p.querySelector('path').setAttribute('d',T.end?'M6 5h4v14H6zM14 5h4v14h-4z':'M7 4v16l13-8z')}
 }
 /* Heeft de open oefening een eigen rusttijd, dan passen min, plus en het wiel die aan. */
-const setRest=s=>{s=Math.max(5,Math.min(959,s));const x=restEx();if(x){x.rest=s;put('ex',x)}else{S.cfg.rest=s;queue('state/settings',copy(S.cfg))}};
+const setRest=s=>{s=Math.max(5,Math.min(959,s));const x=restEx(),p=restWarm();if(p){p.rest=s;changed()}else if(x){x.rest=s;put('ex',x)}else{S.cfg.rest=s;queue('state/settings',copy(S.cfg))}};
 /* Min en plus passen de rusttijd aan, en ook de timer die nu loopt. */
 function bump(d){
   const was=restNow(),over=!T.end&&T.left===0;setRest(was+d);const c=(restNow()-was)*1000;
@@ -1109,7 +1164,7 @@ $('#rest').addEventListener('click',e=>{const b=e.target.closest('[data-t]');if(
 document.addEventListener('visibilitychange',()=>{letGo();if(!document.hidden)heard();if(!document.hidden&&T.end){run();if(T.end)plan()}else awake()});
 function pickRest(){
   const col=(n,l)=>`<div tabindex="0" id="${l}" aria-label="${l==='wm'?'Minuten':'Seconden'}">${Array.from({length:n},(_,i)=>`<span data-a="wTo" data-n="${i}">${l==='wm'?i:p2(i)}</span>`).join('')}</div>`;
-  const own=restEx();sheet(`<h3>Rusttijd${own?' voor '+esc(own.name):''}</h3><div class="wl soft sm"><span>Minuten</span><span>Seconden</span></div><div class="wheel">${col(16,'wm')}${col(60,'ws')}</div><button class="pri wide" data-a="wOk">Instellen</button>`);
+  const own=restWarm()?null:restEx();sheet(`<h3>Rusttijd${restWarm()?' na deze opwarmset':own?' voor '+esc(own.name):''}</h3><div class="wl soft sm"><span>Minuten</span><span>Seconden</span></div><div class="wheel">${col(16,'wm')}${col(60,'ws')}</div><button class="pri wide" data-a="wOk">Instellen</button>`);
   $('#wm').scrollTop=Math.floor(restNow()/60)*44;$('#ws').scrollTop=restNow()%60*44;
 }
 
@@ -1191,9 +1246,9 @@ create:()=>{newName=q.trim();sheet(`<h3>${esc(newName)}</h3>${musForm({},i=>`id=
 createOk:()=>{const[m,...b]=[0,1,2].map(i=>$('#nm'+i).value);if(!m)return $('#nm0').focus();chosen(makeEx(newName,m,[...new Set(b)].filter(k=>k&&k!==m)).id)},
 open:d=>{open=open===+d.n?-1:+d.n;render();if(open>=0){const el=document.querySelectorAll('.ex')[open],y=el.getBoundingClientRect().top;if(y<60||y>innerHeight*.5)el.scrollIntoView({block:'start'})}},
 addSet:()=>{cur().entries[open].sets.push(blank(1)[0]);changed();render()},
-done:d=>{const w=cur(),e=w.entries[open],s=e.sets[d.n],g=ghosts(e,w).g[d.n];if(s.done)s.done=false;else{if(s.reps==null)s.part??=g?.part??null;s.kg??=g?.kg??null;s.reps??=g?.reps??null;if(!s.reps)return $(`#s${d.n}reps`).focus();s.done=true;if(V.v==='workout')e.t??=new Date().toISOString();rested(s)}changed();render()},
+done:d=>{const w=cur(),e=w.entries[open],s=e.sets[d.n],g=s.warm?s.plan:ghosts(e,w).g[d.n];if(s.done)s.done=false;else{if(s.reps==null)s.part??=g?.part??null;s.kg??=g?.kg??null;s.reps??=g?.reps??null;if(!s.reps)return $(`#s${d.n}reps`).focus();s.done=true;if(V.v==='workout')e.t??=new Date().toISOString();rested(s)}changed();render()},
 setmenu:d=>{const s=cur().entries[open].sets[d.n];sheet(`<h3>Set ${+d.n+1}</h3><button class="wide" data-a="warm" data-n="${d.n}">${s.warm?'Maak hier een gewone set van':'Maak hier een opwarmset van'}</button><button class="wide warn" data-a="sdel" data-n="${d.n}">Set verwijderen</button><button class="wide" data-a="shut">Annuleren</button>`)},
-warm:d=>{const s=cur().entries[open].sets[d.n];s.warm=!s.warm;changed();shut();render()},
+warm:d=>{const s=cur().entries[open].sets[d.n];s.warm=!s.warm;delete s.plan;changed();shut();render()},
 sdel:d=>{cur().entries[open].sets.splice(d.n,1);changed();shut();render()},
 edel:()=>{const w=cur(),e=w.entries[open],fn=()=>{w.entries.splice(open,1);open=-1;changed();render()};e.sets.some(s=>s.done)?ask(`${esc(nameOf(e))} weghalen?`,'Weghalen',fn,'De ingevulde sets van vandaag verdwijnen.'):fn()},
 exhist:()=>{const w=cur(),e=w.entries[open],h=past(e.exId,undefined,w.start,w.id).slice(0,12);sheet(`<h3>${esc(nameOf(e))}</h3>${h.length?`<ul class="list">${h.map(s=>`<li style="padding:12px 0"><b>${day(s.w.start)}${varName(s.e)?', '+esc(varName(s.e)):''}</b><br>${lines(s.sets)}${s.e.note?`<br><span class="soft">${esc(s.e.note)}</span>`:''}</li>`).join('')}</ul>`:'<p>Je hebt deze oefening nog niet eerder gedaan.</p>'}<button class="wide" data-a="shut">Sluiten</button>`)},
@@ -1217,7 +1272,7 @@ xoff:()=>{const x=S.ex[V.id];if(x.off)delete x.off;else x.off=true;put('ex',x);r
 useRemote:()=>{const d=remoteCopy;shut();setBase(d);restore(d)},useLocal:()=>{localStorage.removeItem(BK);shut();render();toDash()},
 stuck:()=>stuckSheet(),stReps:d=>{const x=S.ex[cur().entries[open].exId],c=cfg();for(const k of['lo','hi'])if(+d[k]===c[k])delete x[k];else x[k]=+d[k];calm(x);shut();render()},stCalm:()=>{calm(S.ex[cur().entries[open].exId]);shut();render()},
 short:()=>{const w=cur(),o=shorter(w);ask('Korter trainen?',`Van ${o.from} naar ${o.to} sets`,()=>{const w=cur(),o=shorter(w);o.e.forEach(x=>{const e=w.entries[x.i];for(let k=e.sets.length-1;k>=0&&e.sets.filter(s=>!s.warm).length>x.n;k--)if(!e.sets[k].done&&!e.sets[k].warm)e.sets.splice(k,1)});w.entries=w.entries.filter((e,i)=>o.e[i].n||o.e[i].done);open=w.entries.findIndex(e=>e.sets.some(s=>!s.done));changed();render()},`Alleen voor vandaag, je routine blijft gelijk.</p><ul>${shortText(w)}</ul><p class="sm soft">Handig als je weinig tijd hebt of slecht hersteld bent.`)},
-year:()=>{V.y=null;go('year')},tyYes:()=>fixTypo(true),tyNo:()=>fixTypo(false),nSet:()=>N.openSettings(),readyTry:async()=>{ready={};await getReady();render()},move:()=>moveSheet(),moveGo:()=>moveGo(),moveDone:()=>{setMoved(true);setTimeout(()=>{shut();render()},400)},mBack:()=>{setMoved(false);render()},
+year:()=>{V.y=null;go('year')},warmup:()=>{papOn=!!exOf(cur().entries[open].exId).pap;warmSheet()},warmAdd:()=>{const w=cur(),e=w.entries[open],o=warmPlan(e,w,papOn);if(o)e.sets.unshift(...o.l.map(p=>({...blank(1)[0],warm:true,plan:p})));changed();shut();render()},restEx:d=>{const x=S.ex[cur().entries[open].exId];x.rest=+d.s;put('ex',x);render();warmSheet()},tyYes:()=>fixTypo(true),tyNo:()=>fixTypo(false),nSet:()=>N.openSettings(),readyTry:async()=>{ready={};await getReady();render()},move:()=>moveSheet(),moveGo:()=>moveGo(),moveDone:()=>{setMoved(true);setTimeout(()=>{shut();render()},400)},mBack:()=>{setMoved(false);render()},
 unlink:()=>ask('Ontkoppelen van Google Drive?','Ontkoppelen',()=>{saveLink({});sent=false;dashErr='';render()},'Je trainingen blijven op dit toestel en in Drive staan. Er komen geen nieuwe back-ups meer bij.'),
 copyCode:async()=>{const b=$('[data-a=copyCode]');try{await navigator.clipboard.writeText(await(await fetch('koppeling.gs')).text());b.textContent='Gekopieerd'}catch{b.textContent='Kopiëren lukte niet'}},
 install:async()=>{const p=inst;inst=null;await p?.prompt();render()},
@@ -1234,7 +1289,7 @@ wname:v=>{edit.name=v.trim()||'Training'},
 wdate:v=>{if(!v)return;const[y,m,d]=v.split('-').map(Number),o=new Date(edit.start),n=new Date(o);n.setFullYear(y,m-1,d);if(edit.end)edit.end=new Date(+new Date(edit.end)+(n-o)).toISOString();edit.entries.forEach(e=>{if(e.t)e.t=new Date(+new Date(e.t)+(n-o)).toISOString()});edit.start=n.toISOString()},
 wnote:v=>{cur().note=v;changed()},enote:v=>{cur().entries[open].note=v;changed()},
 set:(v,d)=>{const s=cur().entries[open].sets[d.n],n=num(v);s[d.k]=n!=null&&d.k!=='kg'?Math.round(n):n;
-  if(d.k==='reps'){delete s.rir;const was=s.done;s.done=n>0;if(s.done&&!was)rested(s);const e=cur().entries[open];if(s.done&&V.v==='workout')e.t??=new Date().toISOString();if(s.done&&s.kg==null){const g=ghosts(cur().entries[open],cur()).g[d.n];if(g){s.kg=g.kg;$(`#s${d.n}kg`).value=f(g.kg)}}}
+  if(d.k==='reps'){delete s.rir;const was=s.done;s.done=n>0;if(s.done&&!was)rested(s);const e=cur().entries[open];if(s.done&&V.v==='workout')e.t??=new Date().toISOString();if(s.done&&s.kg==null){const g=s.warm?s.plan:ghosts(cur().entries[open],cur()).g[d.n];if(g){s.kg=g.kg;$(`#s${d.n}kg`).value=f(g.kg)}}}
   changed();patch()},
 q:v=>{q=v;$('#picks').innerHTML=pickList()},
 xname:v=>{const x=S.ex[V.id];if(v.trim()){x.name=v.trim();put('ex',x)}},
@@ -1247,6 +1302,8 @@ document.addEventListener('focusin',e=>{if(e.target.matches('.sets input'))setTi
 document.addEventListener('change',e=>{const c=e.target.dataset.c,v=e.target.value;
   if(c==='evar'){cur().entries[open].varId=v||null;changed();render()}
   if(c==='cbool'){S.cfg[e.target.dataset.k]=e.target.checked?1:0;queue('state/settings',copy(S.cfg));if(T.end){saveT();plan()}}
+  if(c==='pap'){papOn=e.target.checked;const x=S.ex[cur().entries[open].exId];if(papOn)x.pap=1;else delete x.pap;put('ex',x);warmSheet()}
+  if(c==='xheavy'){const x=S.ex[V.id];if(+v)x.heavy=+v;else delete x.heavy;put('ex',x)}
   if(c==='yr'){V.y=v;render()}
   if(c==='hn'){V.nm=v;shown=40;render()}
   if(c==='xva'){V.va=v;render()}
