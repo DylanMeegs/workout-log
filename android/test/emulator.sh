@@ -17,4 +17,5 @@ L=https://dylanmeegs.github.io/workout-log
 for f in app/workout-log.apk index.html sw.js koppeling.gs; do
   curl -fsS "$L/$f?$RANDOM" | cmp -s - "$f" && echo "ok   online: $f" >> "$1/uitslag.txt" || echo "let op, online anders: $f" >> "$1/uitslag.txt"
 done
+echo "KLAAR $R" >> "$1/uitslag.txt"
 exit $R

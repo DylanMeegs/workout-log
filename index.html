@@ -354,6 +354,7 @@ async function pull(){
   if(localStorage.getItem(BK)===FORCE)return true;
   const empty=isEmpty();let o;
   try{if(empty)throw{code:'script'};o=await ask2({action:'stand'})}catch(e){if(e?.code!=='script')throw e;o=await ask2({action:'load'})}
+  seen(o.overzetten);
   let docs;try{docs=readCopy([empty&&o.historie,o.backup||o.overzetten])}catch(e){if(!(e instanceof SyntaxError))throw e;docs={}}
   if(empty&&isEmpty()&&Object.keys(docs).length){setBase(docs);await restore(docs);return false}
   let base={},n=0;try{base=JSON.parse(localStorage.getItem(BK)||'{}')||{}}catch{}
@@ -365,15 +366,18 @@ async function pull(){
     if(k)put(k,copy(d));else{S.cfg=copy(d);queue(p,copy(d))}
     n++;
   }
+  // Een ander toestel was verder met het schema: neem dat over, zodat een stap nooit dubbel gebeurt.
+  const rp=docs['state/settings']?.plan,mp=S.cfg.plan;
+  if(rp&&mp&&rp.id===mp.id&&rp.done>mp.done){S.cfg.plan=copy(rp);saveCfg();n++}
   if(n)soft();
   return true;
 }
 /* Bij het openen: kijk of een ander toestel iets heeft toegevoegd. */
-const PK='workoutlog.pulled';
+const PK='workoutlog.pulled2';
 async function look(){
   if(!LINK.url||sending||!db||!arOk||!navigator.onLine||+localStorage.getItem(PK)>Date.now()-432e5)return;
   sending=true;try{await pull();localStorage.setItem(PK,Date.now())}catch{}
-  sending=false;
+  sending=false;planTick();soft();
 }
 async function toDash(){
   if(sending||!LINK.url)return;
@@ -462,7 +466,7 @@ async function link(){
   say('Verbinden…');
   try{
     const o=await ask2({action:'load'},url),docs=readCopy([o.historie,o.backup||o.overzetten]),n=countOf(docs);
-    saveLink({url,hist:!!o.historie});
+    saveLink({url,hist:!!o.historie});seen(o.overzetten);
     if(!Object.keys(docs).length){render();return toDash()}
     if(isEmpty()){say('Je trainingen worden teruggezet…');setBase(docs);return restore(docs)}
     remoteCopy=docs;
@@ -785,6 +789,51 @@ const perDay=(tr,a,b)=>{const l=doneIn(tr.ex,a,b).map(p=>p.sets.length);return l
 const trDay=tr=>Math.max(1,Math.ceil((Date.now()-new Date(tr.start))/DAY)),trOver=tr=>trDay(tr)>tr.days;
 const saveCfg=()=>queue('state/settings',copy(S.cfg));
 /* Routines aanpassen, en later alleen die aanpassing weer terugdraaien. */
+/* ---------- Schema uit Drive ----------
+   Een schema wijzigt je routines op vaste datums. Het staat als bestand in Drive en begint pas na je akkoord.
+   ops: {ro,ex,d} sets erbij of eraf, {ro,ex,to} wisselen, {ro,add,sets} erbij, {ro,del} eruit. */
+const OK_='workoutlog.schema';
+let offer=null;try{offer=JSON.parse(localStorage.getItem(OK_)||'null')}catch{}
+const planOn=()=>!!S.cfg.plan&&ymd(new Date())<=S.cfg.plan.eind;
+function seen(t){
+  let o=null;if(t&&/"schema"/.test(t.slice(0,300)))try{o=JSON.parse(t).schema}catch{}
+  if(!o)return;
+  const D=/^\d{4}-\d\d-\d\d$/,ok=typeof o.id==='string'&&typeof o.naam==='string'&&D.test(o.start)&&D.test(o.eind)&&Array.isArray(o.stappen)&&o.stappen.every(s=>D.test(s.d)&&typeof s.uitleg==='string'&&Array.isArray(s.ops)&&s.ops.every(p=>typeof p.ro==='string'));
+  if(!ok||o.eind<ymd(new Date())||S.cfg.plan?.id===o.id||S.cfg.planNo===o.id)o=null;
+  offer=o;try{o?localStorage.setItem(OK_,JSON.stringify(o)):localStorage.removeItem(OK_)}catch{}
+}
+const dayOf=d=>day(d+'T12:00:00',{weekday:'long',day:'numeric',month:'long'});
+function opText(p){
+  const r=S.ro[p.ro],n=id=>esc(exOf(id).name);if(!r)return'';
+  return`${esc(r.name)}: `+(p.to?`${n(p.ex)} wordt ${n(p.to)}`:p.add?`${n(p.add)} erbij, ${p.sets} ${p.sets===1?'set':'sets'}`:p.del?`${n(p.del)} eruit`:`${n(p.ex)} ${Math.abs(p.d)} ${Math.abs(p.d)===1?'set':'sets'} ${p.d>0?'meer':'minder'}`);
+}
+/* Voert één wijziging uit en geeft terug hoe je hem ongedaan maakt. Klopt je routine niet meer met het schema, dan gebeurt er niets. */
+function doOp(p){
+  const r=S.ro[p.ro];if(!r)return null;
+  const at=id=>r.items.findIndex(i=>i.exId===id);let i,u=null;
+  if(p.to){i=at(p.ex);if(i<0||at(p.to)>=0||!S.ex[p.to])return null;r.items[i].exId=p.to;u={ro:p.ro,ex:p.to,to:p.ex}}
+  else if(p.add){if(at(p.add)>=0||!S.ex[p.add])return null;r.items.splice(p.at??r.items.length,0,{exId:p.add,sets:Math.max(1,Math.min(12,+p.sets||1))});u={ro:p.ro,del:p.add}}
+  else if(p.del){i=at(p.del);if(i<0)return null;u={ro:p.ro,add:p.del,sets:r.items[i].sets,at:i};r.items.splice(i,1)}
+  else{i=at(p.ex);if(i<0||!Number.isInteger(p.d))return null;const n=Math.max(1,Math.min(12,r.items[i].sets+p.d)),d=n-r.items[i].sets;if(!d)return null;r.items[i].sets=n;u={ro:p.ro,ex:p.ex,d:-d}}
+  put('ro',r);return u;
+}
+function planTick(){
+  const p=S.cfg.plan;if(!p||!db||!arOk)return;
+  let ch=false;
+  while(p.done<p.stappen.length&&p.stappen[p.done].d<=ymd(new Date())){for(const o of p.stappen[p.done].ops){const u=doOp(o);if(u)p.undo.unshift(u)}p.done++;ch=true}
+  if(ch){saveCfg();soft()}
+}
+function planSheet(){
+  const p=offer;if(!p)return;
+  sheet(`<h3>${esc(p.naam)}</h3><p>Van ${dayOf(p.start)} tot en met ${dayOf(p.eind)}. De app past je routines op deze dagen vanzelf aan:</p>${p.stappen.map(s=>`<p style="margin-top:12px"><b>${dayOf(s.d)}</b><br>${esc(s.uitleg)}</p><ul>${s.ops.map(o=>`<li>${opText(o)}</li>`).join('')}</ul>`).join('')}<p class="soft sm">Je dagen en je eigen wijzigingen blijven staan. Je kunt altijd stoppen en alles terugdraaien.</p><button class="pri wide" data-a="plYes">Schema gebruiken</button><button class="wide" data-a="plNo">Niet gebruiken</button>`);
+}
+function planBox(){
+  let h=offer&&!S.cfg.plan&&S.cfg.planNo!==offer.id&&routines().length?`<div class="dash"><span>Er staat een schema klaar: ${esc(offer.naam)}, vanaf ${dayOf(offer.start)}.</span><button data-a="plan">Bekijken</button></div>`:'';
+  const p=S.cfg.plan;if(!p)return h;
+  const t=ymd(new Date()),wk=Math.floor((noon(new Date())-noon(new Date(p.start+'T12:00:00')))/DAY/7+.01)+1,all=Math.round((new Date(p.eind)-new Date(p.start))/DAY/7),nx=p.stappen[p.done],l=p.stappen[p.done-1];
+  if(t>p.eind)return h+`<h2>Schema klaar</h2><div class="adv"><b>${esc(p.naam)}</b><p class="sm">Je routines blijven zoals ze nu zijn, tenzij je ze terugdraait.</p><div class="tools" style="margin-top:10px"><button class="pri" data-a="plKeep">Zo houden</button><button data-a="plUndo">Terugdraaien</button></div></div>`;
+  return h+`<h2>Schema: ${wk<1?'begint '+dayOf(p.start):`week ${wk} van ${all}`}</h2><div class="adv"><b>${esc(l?l.uitleg:p.naam)}</b><p class="sm">${nx?`Volgende wijziging op ${dayOf(nx.d)}: ${esc(nx.uitleg)}.`:'Er komen geen wijzigingen meer bij.'}</p><div class="tools" style="margin-top:10px"><button data-a="plStop">Stoppen</button></div></div>`;
+}
 function applyTrial(o){
   const ch=[];
   for(const r of o.ro){
@@ -816,8 +865,9 @@ function trialBox(){
     const did=tr.kind!=='order'&&a!=null&&b!=null?` Je deed gemiddeld ${f(b,1)} ${f(b,1)==='1'?'set':'sets'} per keer, eerst ${f(a,1)}.`:'';
     if(!over)return`<h2>Proefje: ${esc(tr.m.toLowerCase())}</h2><div class="adv"><b>${does(tr.kind,n)}</b><p class="sm">Dag ${trDay(tr)} van ${tr.days}, ${k} ${k===1?'meting':'metingen'}.${did} Blijf bij dezelfde uitvoeringen, dan is de uitkomst eerlijk.</p><div class="tools" style="margin-top:10px"><button data-a="trStop">Stoppen</button></div></div>`;
     const off=tr.kind!=='order'&&a!=null&&b!=null&&Math.abs(b-a)<.4;
-    return`<h2>Proefje klaar: ${esc(tr.m.toLowerCase())}</h2><div class="adv"><b>${!r?'Te weinig metingen':r.s==='up'?'Dit lijkt te helpen':r.s==='down'?'Dit lijkt niet te helpen':'Geen duidelijk verschil'}</b><p class="sm">${does(tr.kind,n)}, ${tr.days/7} weken. ${r?`Tijdens de proef ${pm(r)} per 4 weken${tr.was?`, ervoor ${pm(tr.was)}`:''}.`:'Doe de oefeningen vaker met dezelfde uitvoering.'}${did}${off?' De wijziging is dus nauwelijks gedaan en de uitkomst zegt weinig.':''}</p><div class="tools" style="margin-top:10px"><button class="${r?.s==='up'?'pri':''}" data-a="trKeep">Houden</button><button class="${r?.s==='down'?'pri':''}" data-a="trUndo">Terugdraaien</button>${tr.days<84?`<button class="${!r||r.s==='unsure'?'pri':''}" data-a="trMore">4 weken langer</button>`:''}</div></div>`;
+    return`<h2>Proefje klaar: ${esc(tr.m.toLowerCase())}</h2><div class="adv"><b>${!r?'Te weinig metingen':r.s==='up'?'Dit lijkt te helpen':r.s==='down'?'Dit lijkt niet te helpen':'Geen duidelijk verschil'}</b><p class="sm">${does(tr.kind,n)}, ${tr.days/7} weken. ${r?`Tijdens de proef ${pm(r)} per 4 weken${tr.was?`, ervoor ${pm(tr.was)}`:''}.`:'Doe de oefeningen vaker met dezelfde uitvoering.'}${did}${off?' De wijziging is dus nauwelijks gedaan en de uitkomst zegt weinig.':''}</p><div class="tools" style="margin-top:10px"><button class="${r?.s==='up'?'pri':''}" data-a="trKeep">Houden</button><button class="${r?.s==='down'?'pri':''}" data-a="trUndo">Terugdraaien</button>${tr.days<84&&!planOn()?`<button class="${!r||r.s==='unsure'?'pri':''}" data-a="trMore">4 weken langer</button>`:''}</div></div>`;
   }
+  if(planOn())return'';
   const l=ideas();if(!l.length)return'';
   const o=l[ideaN%l.length];
   return`<h2>Voorstel: ${esc(o.m.toLowerCase())}</h2><div class="adv"><b>${does(o.kind,esc(o.x.name))}</b><p class="sm">${why(o)}</p><div class="tools" style="margin-top:10px"><button class="pri" data-a="trAsk" data-m="${esc(o.m)}">Proefje van 4 weken</button>${l.length>1?'<button data-a="trNext">Ander voorstel</button>':''}<button data-a="trNo" data-m="${esc(o.m)}">Niet doen</button></div></div>`;
@@ -895,7 +945,7 @@ home(){
   if(isEmpty()&&!LINK.url)h+='<div class="dash"><span>Heb je al trainingen in Google Drive staan?</span><button data-a="settings">Koppelen</button></div>';
   if(w){
     const fo=focus();
-    h+=trialBox()+'<h2>Hier kun je winnen</h2>'+(fo.length?`<ul class="list">${fo.map(x=>`<li><button class="item" data-a="exercise" data-id="${x.e.exId}" data-var="${x.e.varId||''}"><span><b>${esc(nameOf(x.e))}${varName(x.e)?', '+esc(varName(x.e)):''}</b>${x.t}</span></button></li>`).join('')}</ul>`:`<p>${ws.length<2?'Na een paar trainingen zie je hier welke oefeningen aandacht nodig hebben.':'Geen oefening gaat achteruit of staat stil. Volg het advies in je training.'}</p>`);
+    h+=planBox()+trialBox()+'<h2>Hier kun je winnen</h2>'+(fo.length?`<ul class="list">${fo.map(x=>`<li><button class="item" data-a="exercise" data-id="${x.e.exId}" data-var="${x.e.varId||''}"><span><b>${esc(nameOf(x.e))}${varName(x.e)?', '+esc(varName(x.e)):''}</b>${x.t}</span></button></li>`).join('')}</ul>`:`<p>${ws.length<2?'Na een paar trainingen zie je hier welke oefeningen aandacht nodig hebben.':'Geen oefening gaat achteruit of staat stil. Volg het advies in je training.'}</p>`);
     h+=trends()+week();
     h+=`<h2>Vorige trainingen</h2><ul class="list">${ws.slice(0,5).map(wrow).join('')}</ul>`;
   }
@@ -1274,7 +1324,8 @@ xoff:()=>{const x=S.ex[V.id];if(x.off)delete x.off;else x.off=true;put('ex',x);r
 useRemote:()=>{const d=remoteCopy;shut();setBase(d);restore(d)},useLocal:()=>{localStorage.removeItem(BK);shut();render();toDash()},
 stuck:()=>stuckSheet(),stReps:d=>{const x=S.ex[cur().entries[open].exId],c=cfg();for(const k of['lo','hi'])if(+d[k]===c[k])delete x[k];else x[k]=+d[k];calm(x);shut();render()},stCalm:()=>{calm(S.ex[cur().entries[open].exId]);shut();render()},
 short:()=>{const w=cur(),o=shorter(w);ask('Korter trainen?',`Van ${o.from} naar ${o.to} sets`,()=>{const w=cur(),o=shorter(w);o.e.forEach(x=>{const e=w.entries[x.i];for(let k=e.sets.length-1;k>=0&&e.sets.filter(s=>!s.warm).length>x.n;k--)if(!e.sets[k].done&&!e.sets[k].warm)e.sets.splice(k,1)});w.entries=w.entries.filter((e,i)=>o.e[i].n||o.e[i].done);open=w.entries.findIndex(e=>e.sets.some(s=>!s.done));changed();render()},`Alleen voor vandaag, je routine blijft gelijk.</p><ul>${shortText(w)}</ul><p class="sm soft">Handig als je weinig tijd hebt of slecht hersteld bent.`)},
-year:()=>{V.y=null;go('year')},warmup:()=>{papOn=!!exOf(cur().entries[open].exId).pap;warmSheet()},warmAdd:()=>{const w=cur(),e=w.entries[open],o=warmPlan(e,w,papOn);if(o)e.sets.unshift(...o.l.map(p=>({...blank(1)[0],warm:true,plan:p})));changed();shut();render()},restEx:d=>{const x=S.ex[cur().entries[open].exId];x.rest=+d.s;put('ex',x);render();warmSheet()},tyYes:()=>fixTypo(true),tyNo:()=>fixTypo(false),nSet:()=>N.openSettings(),readyTry:async()=>{ready={};await getReady();render()},move:()=>moveSheet(),moveGo:()=>moveGo(),moveDone:()=>{setMoved(true);setTimeout(()=>{shut();render()},400)},mBack:()=>{setMoved(false);render()},
+year:()=>{V.y=null;go('year')},warmup:()=>{papOn=!!exOf(cur().entries[open].exId).pap;warmSheet()},warmAdd:()=>{const w=cur(),e=w.entries[open],o=warmPlan(e,w,papOn);if(o)e.sets.unshift(...o.l.map(p=>({...blank(1)[0],warm:true,plan:p})));changed();shut();render()},restEx:d=>{const x=S.ex[cur().entries[open].exId];x.rest=+d.s;put('ex',x);render();warmSheet()},plan:()=>planSheet(),plYes:()=>{if(!offer)return;S.cfg.plan={...copy(offer),done:0,undo:[]};offer=null;localStorage.removeItem(OK_);saveCfg();planTick();shut();render()},plNo:()=>{S.cfg.planNo=offer?.id;offer=null;localStorage.removeItem(OK_);saveCfg();shut();render()},
+plStop:()=>sheet('<h3>Schema stoppen?</h3><button class="pri wide" data-a="plUndo">Stoppen en terugdraaien</button><button class="wide" data-a="plKeep">Stoppen en routines zo houden</button><button class="wide" data-a="shut">Annuleren</button>'),plUndo:()=>{for(const u of S.cfg.plan.undo)doOp(u);A.plKeep()},plKeep:()=>{S.cfg.planNo=S.cfg.plan.id;delete S.cfg.plan;saveCfg();shut();render()},tyYes:()=>fixTypo(true),tyNo:()=>fixTypo(false),nSet:()=>N.openSettings(),readyTry:async()=>{ready={};await getReady();render()},move:()=>moveSheet(),moveGo:()=>moveGo(),moveDone:()=>{setMoved(true);setTimeout(()=>{shut();render()},400)},mBack:()=>{setMoved(false);render()},
 unlink:()=>ask('Ontkoppelen van Google Drive?','Ontkoppelen',()=>{saveLink({});sent=false;dashErr='';render()},'Je trainingen blijven op dit toestel en in Drive staan. Er komen geen nieuwe back-ups meer bij.'),
 copyCode:async()=>{const b=$('[data-a=copyCode]');try{await navigator.clipboard.writeText(await(await fetch('koppeling.gs')).text());b.textContent='Gekopieerd'}catch{b.textContent='Kopiëren lukte niet'}},
 install:async()=>{const p=inst;inst=null;await p?.prompt();render()},
@@ -1313,8 +1364,8 @@ document.addEventListener('change',e=>{const c=e.target.dataset.c,v=e.target.val
 
 /* ---------- Start ---------- */
 const start=s=>{if(s?.V){V=s.V;edit=s.edit;open=s.open}if(!S.active&&s?.active)S.active=s.active;render();connect()};
-start({});heard();setTimeout(linkIn,1200);setTimeout(getReady,2500);setTimeout(look,6000);
-document.addEventListener('visibilitychange',()=>{if(!document.hidden)getReady()});
+start({});heard();setTimeout(linkIn,1200);setTimeout(getReady,2500);setTimeout(look,6000);setTimeout(planTick,1500);
+document.addEventListener('visibilitychange',()=>{if(!document.hidden){getReady();look();planTick()}});
 if('serviceWorker'in navigator)navigator.serviceWorker.register('sw.js').catch(()=>{});
 }
 </script>

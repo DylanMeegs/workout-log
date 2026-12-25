@@ -21,7 +21,7 @@ function doPost(e) {
       return answer({ ok: true, historie: newest('workout-app-historie'), overzetten: newest('workout-app-overzetten'), backup: newest('workout-app-backup') });
     }
     if (m.action === 'stand') {
-      return answer({ ok: true, backup: newest('workout-app-backup') });
+      return answer({ ok: true, backup: newest('workout-app-backup'), overzetten: newest('workout-app-overzetten') });
     }
     if (m.action === 'save') {
       JSON.parse(m.backup);

@@ -37,7 +37,9 @@ jobs:
           for f in test-apks/*.apk; do "$S" sign --ks /tmp/test.jks --ks-pass pass:testtest "$f"; done
           echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
           sudo udevadm control --reload-rules && sudo udevadm trigger --name-match=kvm
+      # Een mislukte test staat als FAIL in uitslag.txt en houdt een release tegen, maar stuurt geen mail.
       - name: Testen
+        continue-on-error: true
         uses: reactivecircus/android-emulator-runner@v2
         with:
           api-level: ${{ matrix.api }}
