@@ -576,22 +576,52 @@ function advise(sets,ex){
   })());
 }
 /* Advies per set, aangepast als je vandaag een ander gewicht pakt. */
+/* Normale terugval van de ene set naar de volgende (als logaritme), uit je laatste 8 keer.
+   Met weinig metingen telt het gemiddelde over alle oefeningen mee: 4,5%, even zwaar als 4 metingen.
+   Getoetst op 545 tweede sets uit een jaar trainen: gemiddeld 1,0 rep ernaast, tegen 1,6 als je alleen naar de vorige keer kijkt. */
+function dropTo(j,h){
+  const d=h.map(p=>p.sets).filter(x=>x[j]&&x[j-1]&&e1(x[j])&&e1(x[j-1])).slice(0,8).map(x=>Math.log(e1(x[j])/e1(x[j-1]))).filter(x=>Math.abs(x)<.3).sort((a,b)=>a-b),n=d.length;
+  return((n?n*(d[n>>1]+d[(n-1)>>1])/2:0)-4*.045)/(n+4);
+}
+/* Doel voor set j na de laatst ingevulde set. Haalde je precies je doel, dan blijft het plan staan. */
+function after(last,j,base,h,ex){
+  const b=last.base,plan=b&&last.kg===b.kg?base:null;
+  if(plan&&last.reps===b.reps)return plan;
+  let fall=0;for(let i=last.j+1;i<=j;i++)fall+=dropTo(i,h);
+  if(!last.kg){
+    if(base?.kg)return{kg:last.kg,reps:last.reps};
+    const n=Math.max(1,Math.round(last.reps*Math.exp(fall)));
+    return{kg:last.kg,reps:!plan?n:last.reps<b.reps?Math.min(n,plan.reps):Math.max(n,plan.reps),adj:!!plan};
+  }
+  const c={...cfg(),...Object.fromEntries(['lo','step'].filter(k=>ex[k]!=null).map(k=>[k,ex[k]]))};
+  let can=e1(last)*Math.exp(fall),kg=plan?.kg||last.kg;
+  if(b?.kg&&base?.kg)can=e1(last)<e1(b)?Math.min(can,e1(base)):Math.max(can,e1(base));
+  const at=w=>Math.max(0,Math.min(30,Math.round(30*(can/w-1)))),from=kg;
+  while(at(kg)<c.lo&&kg-c.step>=from*.75)kg-=c.step;
+  return{kg,reps:Math.max(1,at(kg)),adj:!!b};
+}
 function ghosts(e,w){
-  const p=past(e.exId,e.varId,w.start,w.id)[0],a=p&&advise(p.sets,exOf(e.exId));
+  const h=past(e.exId,e.varId,w.start,w.id),p=h[0],a=p&&advise(p.sets,exOf(e.exId));
   let j=0,last=null;
   const g=e.sets.map(s=>{
     if(s.warm)return null;
-    const base=a?a.sets[Math.min(j,a.sets.length-1)]:null;j++;
-    let r=base;
-    if(last&&!(last.base&&last.kg===last.base.kg)){
-      if(base?.kg&&last.kg)r={kg:last.kg,reps:Math.max(1,Math.min(30,Math.round(30*(base.kg*(1+base.reps/30)/last.kg-1))))};
-      else r={kg:last.kg,reps:last.reps};
-    }
+    const base=a?a.sets[Math.min(j,a.sets.length-1)]:null;
+    let r=last?after(last,j,base,h,exOf(e.exId)):base;
     if(r&&base?.part)r={...r,part:base.part};
-    if(s.kg!=null&&s.reps>0)last={kg:s.kg,reps:s.reps,base};
-    return r;
+    if(r&&base)r={...r,was:base};
+    if(s.reps>0&&(s.kg!=null||!base?.kg))last={kg:s.kg||0,reps:s.reps,base:base&&(last?{...base,...r}:base),j};
+    j++;return r;
   });
   return{p,a,g};
+}
+/* Uitleg onder de sets als het doel van je volgende set is bijgesteld. */
+function shift(e,w,g){
+  const i=e.sets.findIndex((s,k)=>!s.warm&&!s.done&&k>0),x=g[i];
+  if(w!==S.active||!x?.adj||!x.was||(x.kg===x.was.kg&&x.reps===x.was.reps))return'';
+  let l=i-1;while(l>=0&&(e.sets[l].warm||!e.sets[l].done))l--;
+  if(l<0||!g[l])return'';
+  const n=k=>e.sets.slice(0,k+1).filter(s=>!s.warm).length,up=e1(e.sets[l])===e1(g[l])?e.sets[l].reps>g[l].reps:e1(e.sets[l])>e1(g[l]);
+  return`Set ${n(l)} ging ${up?'beter':'minder'} dan verwacht. Doel voor set ${n(i)}: ${line(x)}, in plaats van ${line(x.was)}.`;
 }
 const line=s=>`${s.kg?f(s.kg)+' kg × ':''}${s.reps}${s.part?` + ${s.part} ${s.part===1?'partial':'partials'}`:''}`;
 /* Gelijke sets achter elkaar samenvoegen: 3× 60 kg × 10 */
@@ -1053,7 +1083,7 @@ settings(){
   <h2>Rusttimer</h2><button class="wide" data-a="tPick">Rusttijd: ${mmss(c.rest)}</button><label class="chk"><input type="checkbox" data-c="cbool" data-k="auto" ${c.auto?'checked':''}>Start vanzelf als een set klaar is</label><label class="chk"><input type="checkbox" data-c="cbool" data-k="snd" ${c.snd?'checked':''}>Geluid als de rust voorbij is</label>${N?`<label class="chk"><input type="checkbox" data-c="cbool" data-k="duck" ${c.duck?'checked':''}>Muziek even zachter als de rust voorbij is</label>${N.notifies()?'':'<div class="dash"><span>Meldingen staan uit, dus je ziet de timer niet aftellen.</span><button data-a="nSet">Aanzetten</button></div>'}`:''}
   <h2>Back-up en health dashboard</h2>${dashBox(true)}${LINK.url?`<p class="soft sm" style="margin-top:8px">Na elke training en wijziging gaat er een back-up naar de map Workout app in je Google Drive, en een export naar Workout log exports voor je health dashboard.</p>${ready.v===1?`<div class="stack" style="margin-top:12px"><p>De app kan ook je herstel van vandaag uit het health dashboard tonen. Daarvoor moet je het Google-script één keer bijwerken:</p><ol class="steps"><li>Kopieer de nieuwe code.<br><button data-a="copyCode" style="margin-top:6px">Code kopiëren</button></li><li>Open <a href="https://script.google.com/home" target="_blank" rel="noopener" style="color:inherit">je Google-scripts</a>, kies het script van de workout app, vervang alle code en bewaar.</li><li>Kies Implementeren, Implementaties beheren, het potlood, bij Versie Nieuwe versie, en Implementeren. De link blijft gelijk.</li></ol><button class="wide" data-a="readyTry">Controleren</button></div>`:''}<div class="tools" style="margin-top:12px"><button data-a="unlink">Ontkoppelen</button></div>`:`<p style="margin:12px 0">Koppel de app aan je eigen Google Drive. Dat doe je één keer.</p><ol class="steps"><li>Kopieer de code.<br><button data-a="copyCode" style="margin-top:6px">Code kopiëren</button></li><li>Open <a href="https://script.google.com/home/projects/create" target="_blank" rel="noopener" style="color:inherit">een nieuw Google-script</a>, vervang alles door de code en bewaar.</li><li>Kies Implementeren, Nieuwe implementatie, type Web-app. Uitvoeren als: ik. Toegang: iedereen. Geef toestemming.</li><li>Kopieer de link van de web-app en plak hem hier. Deel hem met niemand.</li></ol><label style="margin-top:12px">Link van de web-app<input id="lurl" inputmode="url" autocomplete="off" placeholder="https://script.google.com/macros/s/…/exec"></label><p id="lmsg" class="sm" role="status" style="margin:8px 0"></p><button class="pri wide" data-a="link">Koppelen</button>`}
   <div class="tools" style="margin-top:12px"><button data-a="saveFile">Back-up als bestand</button><button data-a="openFile">Bestand terugzetten</button></div>
-  <h2>Zo werkt het advies</h2><div class="stack"><p>Eerst komen er reps bij, daarna gewicht. Haal je in elke set ${c.hi} volledige reps, dan gaat het gewicht ongeveer ${f(c.pct)}% omhoog, afgerond op stappen van ${f(c.step)} kg. Anders blijft het gewicht staan en probeer je een rep meer.</p><p>De Amerikaanse sportartsenvereniging ACSM adviseert 2 tot 10% erbij zodra je 1 tot 2 reps boven je doel komt. In een studie van 8 weken gaf meer reps doen ongeveer evenveel spiergroei als meer gewicht pakken.</p><p>De volgende training volgt je vaste trainingsdagen, die je per routine instelt. Heb je er deze week een gemist, dan haal je die eerst in. Je krijgt nooit twee keer achter elkaar dezelfde training, en de dag erna ook niet een die voor de helft of meer hetzelfde traint.</p><p>De trend per spier is de gemiddelde verandering van je beste set per oefening en uitvoering, over 12 weken. In je eigen log kostte elke eerdere set voor dezelfde spier ongeveer 1% kracht. Daar corrigeert de app voor. Een proefje vergelijkt je niveau tijdens de proef met dezelfde tijd ervoor. Vier weken is kort, dus alleen een groot verschil is duidelijk te zien.</p><p>Beter of minder is het gemiddelde verschil per set in geschatte 1RM: gewicht × (1 + reps / 30). Alleen volledige reps tellen daarin mee. Zijn gewicht en reps gelijk, dan zie je of je meer of minder partials deed. Alleen dezelfde uitvoering wordt vergeleken.</p>
+  <h2>Zo werkt het advies</h2><div class="stack"><p>Eerst komen er reps bij, daarna gewicht. Haal je in elke set ${c.hi} volledige reps, dan gaat het gewicht ongeveer ${f(c.pct)}% omhoog, afgerond op stappen van ${f(c.step)} kg. Anders blijft het gewicht staan en probeer je een rep meer.</p><p>Tijdens je training kijkt het doel van je volgende set ook naar de set die je net deed. Ging die beter of minder dan verwacht, dan gaat het doel mee, met jouw normale terugval per set bij die oefening. Kom je onder de ${c.lo} reps uit, dan wordt het gewicht iets lager. De app weet niet hoe lang je rustte en gaat uit van je gewone rust.</p><p>De Amerikaanse sportartsenvereniging ACSM adviseert 2 tot 10% erbij zodra je 1 tot 2 reps boven je doel komt. In een studie van 8 weken gaf meer reps doen ongeveer evenveel spiergroei als meer gewicht pakken.</p><p>De volgende training volgt je vaste trainingsdagen, die je per routine instelt. Heb je er deze week een gemist, dan haal je die eerst in. Je krijgt nooit twee keer achter elkaar dezelfde training, en de dag erna ook niet een die voor de helft of meer hetzelfde traint.</p><p>De trend per spier is de gemiddelde verandering van je beste set per oefening en uitvoering, over 12 weken. In je eigen log kostte elke eerdere set voor dezelfde spier ongeveer 1% kracht. Daar corrigeert de app voor. Een proefje vergelijkt je niveau tijdens de proef met dezelfde tijd ervoor. Vier weken is kort, dus alleen een groot verschil is duidelijk te zien.</p><p>Beter of minder is het gemiddelde verschil per set in geschatte 1RM: gewicht × (1 + reps / 30). Alleen volledige reps tellen daarin mee. Zijn gewicht en reps gelijk, dan zie je of je meer of minder partials deed. Alleen dezelfde uitvoering wordt vergeleken.</p>
   <p><b>Opwarmen.</b> Hoe zwaarder de oefening en hoe minder je de spier vandaag hebt gebruikt, hoe meer opwarmsets: 0 tot 3, oplopend van 40 naar 80% van je werkgewicht. Een oefening die lastig is om goed uit te voeren krijgt er een extra als je al warm bent. De indeling in zwaar, gemiddeld en licht is een inschatting van de app, want vermoeidheid van je zenuwstelsel is per oefening <a href="https://pmc.ncbi.nlm.nih.gov/articles/PMC4723165/" style="color:inherit">nauwelijks gemeten</a>. Je past hem per oefening aan. Verwacht er geen wonderen van: in <a href="https://sportrxiv.org/index.php/server/preprint/view/559" style="color:inherit">een studie met 29 getrainde mensen</a> deden ze met 0, 1 of 2 opwarmsets ongeveer evenveel reps.</p><p><b>Rusttijden.</b> Tussen werksets is de tijd een minimum: na 3 of 5 minuten haal je <a href="https://pubmed.ncbi.nlm.nih.gov/21993029/" style="color:inherit">meer reps</a> dan na 1 minuut. Na een lichte opwarmset is het een maximum, omdat die je nauwelijks vermoeit. Dat laatste is een vuistregel, geen onderzoeksresultaat.</p><p><b>Zware single (potentiatie).</b> Eén rep op 93% van je maximum en daarna 6 minuten rust gaf bij <a href="https://jhk.termedia.pl/Post-Activation-Performance-Enhancement-as-a-Strategy-nto-Improve-Bench-Press-Performance,162958,0,2.html" style="color:inherit">14 getrainde mannen</a> ongeveer 1 rep extra bij bankdrukken. Bij <a href="https://peerj.com/articles/17347" style="color:inherit">squats over 3 sets</a> was het totaal niet aantoonbaar hoger. Met 85% of meer en hooguit 4 minuten rust werd de prestatie bij een explosieve worp <a href="https://pmc.ncbi.nlm.nih.gov/articles/PMC7844331" style="color:inherit">gemiddeld juist iets slechter</a>. Daarom is de rust hier een minimum en staat de single standaard uit.</p>
   <p>Kwam er 5 keer op rij geen betere set, dan zit een oefening vast. De app stelt dan voor om andere reps te proberen. Een lichtere week staat er bewust niet bij: in <a href="https://pubmed.ncbi.nlm.nih.gov/38274324/" style="color:inherit">een studie van 9 weken</a> gaf een week rust halverwege niet meer spiergroei, en iets minder krachtwinst in de benen.</p>
   <p>Partials aan het einde van een set tellen mee als extra trainingsvolume. Doe je er evenveel als reps, dan telt de set als ${f(1+c.pw/100)} set. In een studie van 10 weken groeide de kuit 9,6% met partials na falen en 6,7% zonder. In een andere studie gaf de helft van de sets, aangevuld met partials, evenveel groei als alle sets zonder. Dat is alleen gemeten bij kuiten van ongetrainde mannen, dus de app telt partials voorzichtig: voor ${f(c.pw)}%.</p><p>Het weekdoel is ${f(c.goal)} tot ${f(c.goalHi)} directe sets per spier, bijvoorbeeld 2 trainingen van 2 tot 4 sets. In een analyse van 67 studies was ongeveer 4 sets per week genoeg voor meetbare spiergroei, waarbij een indirecte set half telt. Tot 10 sets leverde elke set het meeste op. Meer kan nog iets extra geven, maar steeds minder per set.</p>
@@ -1111,6 +1141,7 @@ function panel(e,i,w){
   <div class="adv">${a?`<b>Doel: ${advHead(a)}</b><p class="sm">${a.why}</p><p class="sm soft" style="margin-top:6px">Vorige keer (${day(p.w.start)}): ${lines(p.sets)}${p.e.note?`. ${esc(p.e.note)}`:''}</p>`:`<p class="sm">Eerste keer${e.varId?' met deze uitvoering':''}. Kies een gewicht waarmee je ${x.lo??cfg().lo} tot ${x.hi??cfg().hi} reps haalt. Daarna krijg je hier een doel.</p>`}${w===S.active&&S.cfg.tr&&!trOver(S.cfg.tr)&&x.muscle===S.cfg.tr.m?`<p class="sm" style="margin-top:6px">Proefje, dag ${trDay(S.cfg.tr)} van ${S.cfg.tr.days}: ${e.exId===S.cfg.tr.ex?does(S.cfg.tr.kind,esc(x.name))+'. ':''}Blijf bij dezelfde uitvoering.</p>`:''}${(st=>st?`<p class="sm" style="margin-top:8px">Al ${st.n} keer geen betere set (${st.days} dagen).</p><button data-a="stuck" style="margin-top:8px">Wat kan ik doen?</button>`:'')(w===S.active&&stuck(e,w.start,w.id))}</div>
   ${warmRow(e,w)}
   <div class="sets"><span>Set</span><span>Kg</span><span>Reps</span><span>Partials</span><span></span>${e.sets.map((s,j)=>{if(!s.warm)n++;const G=(s.warm?s.plan:g[j])||{};return`<button data-a="setmenu" data-n="${j}" aria-label="Opties voor set ${j+1}">${s.warm?'W':n}</button>${['kg','reps','part'].map(k=>`<input id="s${j}${k}" data-i="set" data-n="${j}" data-k="${k}" inputmode="${k==='kg'?'decimal':'numeric'}" autocomplete="off" aria-label="${{kg:'Kilo',reps:'Reps',part:'Partials'}[k]} set ${j+1}" value="${f(s[k])}" placeholder="${k==='part'?ph(s,G):f(G[k])}">`).join('')}<button class="ok" data-a="done" data-n="${j}" aria-pressed="${!!s.done}" aria-label="Set ${j+1} klaar"><svg viewBox="0 0 24 24"><path d="M4 12l6 6L20 6"/></svg></button>${s.warm&&s.plan?`<p class="wr">${s.plan.kind==='pap'?'Zware single. ':''}Daarna ${KIND[s.plan.kind][0].toLowerCase()} ${mins(s.plan.rest)} rust</p>`:''}`}).join('')}</div>
+  <p class="sm" id="shift" role="status">${shift(e,w,g)}</p>
   <button class="wide" data-a="addSet">+ Set</button>
   <label>Notitie<textarea id="enote" data-i="enote" rows="2" placeholder="Hoe ging het vandaag?">${esc(e.note||'')}</textarea></label>
   <div class="tools"><button data-a="fix">Vaste notitie</button><button data-a="exhist">Historie</button><button data-a="pick" data-for="swap">Vervang</button><button data-a="edel">Haal weg</button></div></div>`;
@@ -1298,6 +1329,7 @@ const recent=()=>{const l=x=>past(x.id,undefined)[0]?.w.start||'';return Object.
 function patch(){
   const w=cur(),e=w.entries[open],{g}=ghosts(e,w);
   e.sets.forEach((s,j)=>{for(const k of['kg','reps']){const el=$('#s'+j+k);if(el)el.placeholder=f(g[j]?.[k])}const pe=$('#s'+j+'part');if(pe)pe.placeholder=ph(s,g[j]);$(`.ok[data-n="${j}"]`)?.setAttribute('aria-pressed',!!s.done)});
+  const sh=$('#shift');if(sh)sh.textContent=shift(e,w,g);
   const p=$('#pl'+open);if(p)p.innerHTML=plates(e);
 }
 const back=()=>{const b=V.back||['home',{}];go(b[0],b[1])};
