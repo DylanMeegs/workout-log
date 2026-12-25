@@ -169,6 +169,8 @@ const store={
   collection:c=>({get:async()=>({docs:await listDocs(c)}),onSnapshot:(f,bad)=>{subs[c]=f;tell(c).catch(bad)}})
 };
 /* In de Android-app (map android) staat hier de brug naar de melding en het geluid. In een browser is dit null. */
+/* Ontbreekt in een oudere Android System WebView. */
+Array.prototype.at??=function(i){return this[i<0?this.length+i:i]};
 const N=window.Android?.start?window.Android:null,ANDROID=!N&&/Android/.test(navigator.userAgent);
 /* ---------- Basis ---------- */
 const $=s=>document.querySelector(s);
