@@ -1089,8 +1089,7 @@ detail(){
   return top(esc(w.name),'<button data-a="editW">Wijzig</button>','back')+`<p class="soft">${day(w.start,{weekday:'long',day:'numeric',month:'long',year:'numeric'})}${min>0&&min<360?`, ${min} minuten`:''}</p>${w.note?`<p style="margin-top:8px">${esc(w.note)}</p>`:''}<ul class="list" style="margin-top:16px">${w.entries.map(e=>{const r=v.rows.find(r=>r.e===e);return`<li><button class="item" data-a="exercise" data-id="${e.exId}" data-var="${e.varId||''}"><span><b>${esc(nameOf(e))}</b>${varName(e)?`<span class="soft">${esc(varName(e))}</span><br>`:''}${lines(e.sets)}${rec.includes(e)?'<br><b class="sm">Record</b>':''}${e.note?`<br><span class="soft">${esc(e.note)}</span>`:''}</span>${r?tag(r.d,r.p,r.x):''}</button></li>`}).join('')}</ul>`;
 },
 exercises(){
-  const xs=recent(),off=Object.values(S.ex).filter(x=>x.off);
-  return top('Oefeningen','<button class="pri" data-a="pick" data-for="new">Nieuw</button>')+(xs.length?`<ul class="list">${xs.map(x=>{const p=past(x.id,undefined)[0];return`<li><button class="item" data-a="exercise" data-id="${x.id}"><span><b>${esc(x.name)}</b><span class="soft sm">${esc(musText(x))}${p?'. Laatst: '+lines(p.sets):''}</span></span></button></li>`}).join('')}</ul>`:'<p>Hier komen de oefeningen die je zelf toevoegt.</p>')+(off.length?`<h2>Doe ik niet meer</h2><ul class="list">${off.map(x=>`<li><button class="item" data-a="exercise" data-id="${x.id}"><span><b>${esc(x.name)}</b></span></button></li>`).join('')}</ul>`:'');
+  return top('Oefeningen','<button class="pri" data-a="pick" data-for="new">Nieuw</button>')+(Object.keys(S.ex).length?`<input id="xq" type="search" data-i="xq" value="${esc(xq)}" placeholder="Zoek op naam, uitvoering of spier" autocomplete="off" aria-label="Zoek in je oefeningen">`:'')+`<div id="xlist">${exList()}</div>`;
 },
 exercise(){
   const x=S.ex[V.id];if(!x)return VIEWS.exercises();
@@ -1319,22 +1318,70 @@ const shut=()=>{if(dlg.open)dlg.close()};
 dlg.addEventListener('click',e=>{if(e.target===dlg)shut()});
 let yes=null,pickFor='',varFor='',newName='';
 const ask=(t,b,fn,x='')=>{yes=fn;sheet(`<h3>${t}</h3>${x?`<p>${x}</p>`:''}<button class="pri wide" data-a="yes">${b}</button><button class="wide" data-a="shut">Annuleren</button>`)};
+/* ---------- Oefeningen zoeken ----------
+   Zoekt op naam, uitvoering en spier. Elk woord moet ergens passen; een kleine tikfout mag. */
+const ALIAS={quads:'quadriceps',quad:'quadriceps',hams:'hamstrings',calves:'kuiten',calf:'kuiten',glutes:'bilspieren',glute:'bilspieren',adductor:'adductoren',legs:'benen',chest:'borst',back:'rug',shoulders:'schouders',shoulder:'schouders',delts:'delta',delt:'delta',arms:'armen',forearms:'onderarmen',abs:'buikspieren',buik:'buikspieren',bicep:'biceps',tricep:'triceps',lat:'lats'};
+const flat=t=>String(t||'').toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g,'');
+const wordsOf=t=>flat(t).split(/[^a-z0-9]+/).filter(Boolean);
+/* Hoeveel letters verschillen; verwisselde letters tellen als één. Stopt met tellen boven de grens. */
+function off(a,b,max){
+  if(Math.abs(a.length-b.length)>max)return max+1;
+  let pp,p=[...Array(b.length+1).keys()];
+  for(let i=1;i<=a.length;i++){const c=[i];for(let j=1;j<=b.length;j++){c[j]=Math.min(p[j]+1,c[j-1]+1,p[j-1]+(a[i-1]!==b[j-1]));if(i>1&&j>1&&a[i-1]===b[j-2]&&a[i-2]===b[j-1])c[j]=Math.min(c[j],pp[j-2]+1)}pp=p;p=c}
+  return p[b.length];
+}
+/* 0 = past aan het begin van een woord, 1 = ergens in de tekst, 2 = met een tikfout, null = past niet. */
+function hit(w,text){
+  const ws=wordsOf(text);
+  if(ws.some((x,i)=>ws.slice(i).join('').startsWith(w)))return 0;
+  if(w.length>1&&ws.join('').includes(w))return 1;
+  const max=w.length>6?2:w.length>2?1:0;
+  return max&&ws.some(x=>x.length>2&&(w.length>3||x[0]===w[0])&&(off(w,x,max)<=max||(x.length>w.length&&off(w,x.slice(0,w.length),1)<=1)))?2:null;
+}
+function match(x,ask){
+  const ws=wordsOf(ask);if(!ws.length)return{n:0,v:null};
+  const group=Object.keys(GR).find(g=>GR[g].includes(x.muscle))||'',mus=musText(x)+' '+group;
+  let best=null;
+  for(const v of[null,...(x.vars||[])]){
+    let n=v?.5:0,own=!v,typo=false;
+    for(const w of ws){
+      const a=hit(w==='rdl'?'romanian':w,x.name),b=v?hit(w,v.name):null,c=[w,ALIAS[w]].filter(Boolean).map(k=>hit(k,mus)).filter(k=>k!=null).sort()[0];
+      const l=[a==null?9:a*2,b==null?9:b*2+.5,c==null?9:c*2+1],m=Math.min(...l);
+      if(m===9){n=null;break}
+      if(m===l[1]&&m<l[0])own=true;
+      if(m>=4)typo=true;
+      n+=m;
+    }
+    if(n!=null&&own&&(!best||n<best.n))best={n,v,typo};
+  }
+  return best;
+}
+/* Beste treffer eerst; bij gelijke stand de oefening die je het laatst deed. */
+const search=(xs,ask)=>{
+  const l=xs.map((x,i)=>({x,i,...match(x,ask)||{n:null}})).filter(o=>o.n!=null).sort((a,b)=>a.n-b.n||a.i-b.i);
+  return l.some(o=>!o.typo)?l.filter(o=>!o.typo):l;
+};
+let xq='';
+function exList(){
+  const xs=search(recent(),xq),o=search(Object.values(S.ex).filter(x=>x.off),xq);
+  return(xs.length?`<ul class="list">${xs.map(({x,v})=>{const p=past(x.id,v?v.id:undefined)[0];return`<li><button class="item" data-a="exercise" data-id="${x.id}" ${v?`data-var="${v.id}"`:''}><span><b>${esc(x.name)}${v?', '+esc(v.name):''}</b><span class="soft sm">${esc(musText(x))}${p?'. Laatst: '+lines(p.sets):''}</span></span></button></li>`}).join('')}</ul>`:xq.trim()?(o.length?'':'<p style="margin-top:16px">Geen oefening gevonden. Met Nieuw voeg je er een toe.</p>'):'<p>Hier komen de oefeningen die je zelf toevoegt.</p>')+(o.length?`<h2>Doe ik niet meer</h2><ul class="list">${o.map(({x})=>`<li><button class="item" data-a="exercise" data-id="${x.id}"><span><b>${esc(x.name)}</b></span></button></li>`).join('')}</ul>`:'');
+}
 function pickList(){
-  const s=q.trim().toLowerCase(),own=recent().filter(x=>x.name.toLowerCase().includes(s)),have=new Set(Object.values(S.ex).map(x=>x.name.toLowerCase()));
-  const lib=LIB.filter(x=>!have.has(x.name.toLowerCase())&&(x.name+' '+musText(x)).toLowerCase().includes(s));
-  return(s&&!have.has(s)?`<button class="pri wide" data-a="create">Nieuwe oefening: ${esc(q.trim())}</button>`:'')+
-  (pickFor!=='new'&&own.length?`<h3 style="margin-top:16px">Jouw oefeningen</h3><ul class="list">${own.map(x=>`<li><button class="item" data-a="choose" data-id="${x.id}"><span><b>${esc(x.name)}</b></span><span class="soft sm">${esc(x.muscle||'')}</span></button></li>`).join('')}</ul>`:'')+
-  (lib.length?`<h3 style="margin-top:16px">Voorbeelden</h3><ul class="list">${lib.map(x=>`<li><button class="item" data-a="chooseLib" data-name="${esc(x.name)}"><span><b>${esc(x.name)}</b></span><span class="soft sm">${x.muscle}</span></button></li>`).join('')}</ul>`:'');
+  const s=q.trim().toLowerCase(),own=pickFor==='new'&&!s?[]:search(recent(),q),have=new Set(Object.values(S.ex).map(x=>x.name.toLowerCase()));
+  const lib=search(LIB.filter(x=>!have.has(x.name.toLowerCase())),q),make=s&&!have.has(s)?`<button class="${own.length||lib.length?'':'pri '}wide" data-a="create" style="margin-top:12px">Nieuwe oefening: ${esc(q.trim())}</button>`:'';
+  return(own.length?`<h3 style="margin-top:16px">Jouw oefeningen</h3><ul class="list">${own.map(({x,v})=>`<li><button class="item" data-a="choose" data-id="${x.id}" ${v?`data-var="${v.id}"`:''}><span><b>${esc(x.name)}${v?', '+esc(v.name):''}</b></span><span class="soft sm">${esc(x.muscle||'')}</span></button></li>`).join('')}</ul>`:'')+make+
+  (lib.length?`<h3 style="margin-top:16px">Voorbeelden</h3><ul class="list">${lib.map(({x})=>`<li><button class="item" data-a="chooseLib" data-name="${esc(x.name)}"><span><b>${esc(x.name)}</b></span><span class="soft sm">${x.muscle}</span></button></li>`).join('')}</ul>`:'');
 }
 const blank=n=>Array.from({length:n},()=>({kg:null,reps:null,part:null}));
 const entry=(exId,n)=>{const x=exOf(exId),l=past(exId,undefined).slice(0,5).find(p=>p.e.varId)?.e.varId||null;return{id:uid(),exId,name:x.name,muscle:x.muscle||'',sec:secOf(x),varId:(x.vars||[]).some(v=>v.id===l)?l:null,note:'',sets:blank(n)}};
 const makeEx=(name,muscle,sec=[])=>{const x={id:uid(),name,muscle,sec,vars:[]};put('ex',x);return x};
-function chosen(id){
+function chosen(id,vid){
   shut();
   if(pickFor==='routine'){const r=S.ro[V.id];r.items.push({exId:id,sets:3});put('ro',r)}
   else if(pickFor==='workout'){const w=cur();w.entries.push(entry(id,3));open=w.entries.length-1;changed()}
   else if(pickFor==='swap'){const w=cur(),e=w.entries[open];if(e.sets.some(s=>s.done))w.entries.splice(++open,0,entry(id,Math.max(1,e.sets.filter(s=>!s.done).length))),e.sets=e.sets.filter(s=>s.done);else w.entries[open]=entry(id,e.sets.length);changed()}
-  else return go('exercise',{id,back:['exercises',{}]});
+  else return go('exercise',{id,va:vid,back:['exercises',{}]});
+  if(vid&&pickFor!=='routine'){cur().entries[open].varId=vid;changed()}
   render();
 }
 /* Elke wijziging in een lopende training wordt meteen bewaard. */
@@ -1362,7 +1409,7 @@ const back=()=>{const b=V.back||['home',{}];go(b[0],b[1])};
 const here=()=>[V.v,{...V,v:undefined}];
 
 const A={
-tab:d=>go(d.id),back,backHome:()=>go('home'),backHist:()=>go('history'),backRoutines:()=>{const r=S.ro[V.id];if(r&&!r.items.length&&r.name==='Nieuwe routine')del('ro',r.id);go('routines')},
+tab:d=>{xq='';go(d.id)},back,backHome:()=>go('home'),backHist:()=>go('history'),backRoutines:()=>{const r=S.ro[V.id];if(r&&!r.items.length&&r.name==='Nieuwe routine')del('ro',r.id);go('routines')},
 settings:()=>go('settings'),more:()=>{shown+=40;render()},shut,yes:()=>{const y=yes;yes=null;shut();y?.()},
 resume:()=>go('workout'),
 tReset:()=>tStop(null),tPlay:()=>{wakeAudio();T.end?tStop(leftMs()):tStart()},tPick:()=>pickRest(),
@@ -1386,7 +1433,7 @@ trAsk:d=>{const o=ideas().find(o=>o.m===d.m);if(!o)return render();const n=doneI
   `De app past ${o.ro.length===1?'deze routine':'deze routines'} aan: ${o.ro.map(r=>esc(r.name)).join(', ')}.${o.kind==='order'?'':` Je gaat van ongeveer ${f(o.l.d,1)} naar ${f(to,1)} directe sets per week.${o.kind==='less'&&to<cfg().goal?' Dat is bewust even onder je doel.':''}`} Na 4 weken zie je of het hielp. Je kunt altijd stoppen, dan gaan je routines terug.`)},
 trStop:()=>ask('Proefje stoppen?','Stoppen en terugdraaien',()=>{endTrial(false);render()},'De aanpassing in je routines gaat er weer uit. Je trainingen blijven staan.'),
 trKeep:()=>{endTrial(true);render()},trUndo:()=>{endTrial(false);render()},trMore:()=>{S.cfg.tr.days+=28;saveCfg();render()},
-choose:d=>chosen(d.id),chooseLib:d=>{const x=LIB.find(x=>x.name===d.name);chosen(makeEx(x.name,x.muscle,x.sec).id)},
+choose:d=>chosen(d.id,d.var),chooseLib:d=>{const x=LIB.find(x=>x.name===d.name);chosen(makeEx(x.name,x.muscle,x.sec).id)},
 create:()=>{newName=q.trim();sheet(`<h3>${esc(newName)}</h3>${musForm({},i=>`id="nm${i}"`)}<button class="pri wide" data-a="createOk">Toevoegen</button>`)},
 createOk:()=>{const[m,...b]=[0,1,2].map(i=>$('#nm'+i).value);if(!m)return $('#nm0').focus();chosen(makeEx(newName,m,[...new Set(b)].filter(k=>k&&k!==m)).id)},
 open:d=>{open=open===+d.n?-1:+d.n;render();if(open>=0){const el=document.querySelectorAll('.ex')[open],y=el.getBoundingClientRect().top;if(y<60||y>innerHeight*.5)el.scrollIntoView({block:'start'})}},
@@ -1440,6 +1487,7 @@ wnote:v=>{cur().note=v;changed()},enote:v=>{cur().entries[open].note=v;changed()
 set:(v,d)=>{const s=cur().entries[open].sets[d.n],n=num(v);s[d.k]=n!=null&&d.k!=='kg'?Math.round(n):n;
   if(d.k==='reps'){delete s.rir;const was=s.done;s.done=n>0;if(s.done&&!was)rested(s);const e=cur().entries[open];if(s.done&&V.v==='workout')e.t??=new Date().toISOString();if(s.done&&s.kg==null){const g=s.warm?s.plan:ghosts(cur().entries[open],cur()).g[d.n];if(g){s.kg=g.kg;$(`#s${d.n}kg`).value=f(g.kg)}}}
   changed();patch()},
+xq:v=>{xq=v;$('#xlist').innerHTML=exList()},
 q:v=>{q=v;$('#picks').innerHTML=pickList()},
 xname:v=>{const x=S.ex[V.id];if(v.trim()){x.name=v.trim();put('ex',x)}},
 xnum:(v,d)=>{const x=S.ex[V.id],n=num(v);if(d.k==='step')delete x.kgs;if(!n)delete x[d.k];else x[d.k]=d.k==='rest'?Math.max(5,Math.min(959,Math.round(n))):n;put('ex',x)},
