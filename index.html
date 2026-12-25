@@ -8,7 +8,7 @@
 <meta name="theme-color" content="#1557c0">
 <meta name="robots" content="noindex">
 <link rel="manifest" href="manifest.webmanifest">
-<link rel="icon" href="icon-192.png"><link rel="apple-touch-icon" href="icon-192.png">
+<link rel="icon" href="dumbbell-192.png"><link rel="apple-touch-icon" href="dumbbell-192.png">
 <style>
 @font-face{font-family:"Barlow";font-weight:400;font-display:swap;src:url(barlow-400.woff2) format("woff2")}
 @font-face{font-family:"Barlow";font-weight:500;font-display:swap;src:url(barlow-500.woff2) format("woff2")}
@@ -457,7 +457,7 @@ const readyBox=()=>{const d=readyNow();if(!d)return'';const[a,b]=SCEN[d.scenario
   return`<div class="adv" style="margin-top:16px"><b>${a}</b><p class="sm">${n!=null?`Je herstel is ${f(n,0)} van de 100. `:''}${typeof d.tekst==='string'&&d.tekst.trim()?esc(d.tekst.trim().slice(0,300)):b}</p></div>`};
 /* ---------- Overzetten naar de Android-app ----------
    De app heeft eigen opslag. De web-app maakt een laatste back-up en geeft de Drive-koppeling door; de app haalt alles daar op. */
-const APPV=1,APK='app/workout-log.apk',MK='workoutlog.moved';
+const APPV=2,APK='app/workout-log.apk',MK='workoutlog.moved';
 let moved=false;try{moved=!!localStorage.getItem(MK)}catch{}
 const setMoved=v=>{moved=v;try{v?localStorage.setItem(MK,'1'):localStorage.removeItem(MK)}catch{}};
 const moveBox=()=>N&&N.version()<APPV?`<div class="dash"><span>Er is een nieuwe versie van de Android-app. Je gegevens blijven staan.</span><a class="btn" href="${new URL(APK,location)}">Downloaden</a></div>`:!ANDROID?'':moved?'<div class="dash"><span>Je gebruikt nu de Android-app. Log voortaan daar.</span><button data-a="mBack">Toch hier</button></div>':'<div class="dash"><span>Er is een Android-app, met de rusttimer in je meldingen.</span><button data-a="move">Overstappen</button></div>';

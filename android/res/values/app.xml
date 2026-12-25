@@ -1,7 +1,7 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
     <color name="vlak">#ffffff</color>
-    <color name="icoon">#1557c0</color>
+    <color name="icoon">#c9252d</color>
     <bool name="licht">true</bool>
     <style name="App" parent="@android:style/Theme.DeviceDefault.DayNight">
         <item name="android:windowActionBar">false</item>

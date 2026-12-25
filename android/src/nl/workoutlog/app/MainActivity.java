@@ -141,7 +141,7 @@ public class MainActivity extends Activity {
 
     /** Wat de web-app van Android kan gebruiken. */
     class Bridge {
-        @JavascriptInterface public int version() { return 1; }
+        @JavascriptInterface public int version() { return 2; }
 
         @JavascriptInterface public void start(double end, boolean sound, boolean duck, String next) {
             askNotify();
