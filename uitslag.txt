@@ -1,0 +1,35 @@
+Android 14
+ok   app opent 
+ok   timer start na een set 
+ok   melding telt af 
+ok   melding noemt volgende set 
+ok   scherm uit 
+ok   op tijd klaar met scherm uit verschil 157 ms
+ok   voorrang voor geluid gekregen 
+ok   muziek terug 
+ok   muziek stond zachter en speelde door gedempt: true, ervoor: false, erna: false
+ok   erna geen voorrang meer 
+ok   melding zegt klaar 
+ok   pagina staat op 0:00 
+ok   opnieuw starten 
+ok   terugspoelen haalt melding weg 
+ok   daarna gaat hij niet meer af 
+ok   +30 seconden in de melding 
+ok   stoppen in de melding 
+     na terug: app vooraan, [2,null,false,"Mijn workout log\n\nKlaar voor j"] mCurrentFocus=Window{3461955 u0 nl.workoutlog.app/nl.workoutlog.app.MainActivity}
+ok   terug: eerst naar home 
+     na terug: app weg, [2,null,false,"Mijn workout log\n\nKlaar voor j"] mCurrentFocus=Window{37bc8b2 u0 test.muziek/test.muziek.Start}
+ok   nog eens terug: app weg 
+ok   vreemde link geweigerd 
+ok   koppeling vraagt bevestiging 
+     na terug: app vooraan, [2,null,false,"Mijn workout log\n\nKlaar voor j"] mCurrentFocus=Window{3461955 u0 nl.workoutlog.app/nl.workoutlog.app.MainActivity}
+ok   terug sluit het paneel 
+ok   keuze voor zachtere muziek 
+ok   opent zonder verbinding, training bewaard 
+ok   geen crash 
+ok   ondertekende app opent
+ok   online: app/workout-log.apk
+let op, online anders: index.html
+let op, online anders: sw.js
+ok   online: koppeling.gs
+KLAAR 0
