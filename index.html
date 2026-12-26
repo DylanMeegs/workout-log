@@ -117,7 +117,7 @@ label>*{margin-top:4px;color:var(--ink)}
 .ex{background:var(--t);border-radius:24px;margin-top:8px}
 .ex>button{display:grid;grid-template-columns:54px minmax(0,1fr) auto;column-gap:14px;align-content:center;align-items:center;width:100%;background:none;border-radius:24px;text-align:left;padding:9px 16px 9px 12px;min-height:72px;font-weight:400}
 .ex>button>span:first-child{grid-area:1/2;align-self:end;font:600 17px/1.2 var(--head);overflow-wrap:anywhere}
-.ex>button>span:first-child:has(+.pl){grid-row:1/3;align-self:center}
+.ex>button>span.solo{grid-row:1/3;align-self:center}
 .ex .v{grid-area:2/2;align-self:start;font-size:14px;line-height:1.25;overflow-wrap:anywhere}
 .ex .pl{grid-area:1/1/3/2}.ex .kg{grid-area:1/3/3/4;font:600 15px/1 var(--head)}
 .ex.now{box-shadow:0 0 0 2px var(--c)}
@@ -1077,7 +1077,7 @@ edit(){
   let h=`<header class="wbar">${live?'<button data-a="tab" data-id="home" aria-label="Naar home, training blijft open">Home</button>':'<button data-a="cancelEdit">Terug</button>'}<div><h1>${esc(w.name)}</h1></div><button class="pri" data-a="${live?'finish':'saveEdit'}">${live?'Afronden':'Bewaren'}</button></header>`;
   if(!live)h+=`<div class="two" style="margin:14px 0"><label>Naam<input id="wname" data-i="wname" value="${esc(w.name)}"></label><label>Datum<input id="wdate" type="date" data-i="wdate" value="${ymd(new Date(w.start))}"></label></div>`;
   h+=`<div class="wh" id="wh">${whead(w,live)}</div>`;
-  h+=w.entries.map((e,i)=>`<section class="ex ${gx(e)} ${i===open?'now':''}"><button data-a="open" data-n="${i}" aria-expanded="${i===open}"><span>${esc(nameOf(e))}</span>${varName(e)&&i!==open?`<span class="v soft">${esc(varName(e))}</span>`:''}<span class="pl" id="pl${i}">${plates(e)}</span>${(k=>k&&i!==open?`<span class="kg soft">${f(k)} kg</span>`:'')(real(e).find(s=>s.kg)?.kg??ghosts(e,w).g[0]?.kg)}</button>${i===open?panel(e,i,w):''}</section>`).join('');
+  h+=w.entries.map((e,i)=>`<section class="ex ${gx(e)} ${i===open?'now':''}"><button data-a="open" data-n="${i}" aria-expanded="${i===open}"><span class="${varName(e)&&i!==open?'':'solo'}">${esc(nameOf(e))}</span>${varName(e)&&i!==open?`<span class="v soft">${esc(varName(e))}</span>`:''}<span class="pl" id="pl${i}">${plates(e)}</span>${(k=>k&&i!==open?`<span class="kg soft">${f(k)} kg</span>`:'')(real(e).find(s=>s.kg)?.kg??ghosts(e,w).g[0]?.kg)}</button>${i===open?panel(e,i,w):''}</section>`).join('');
   h+=`<div class="stack" style="margin-top:16px"><button class="wide" data-a="pick" data-for="workout">+ Oefening toevoegen</button><label>Notitie bij deze training<textarea id="wnote" data-i="wnote" rows="2">${esc(w.note||'')}</textarea></label>${live&&(o=>o.to<o.from)(shorter(w))?'<button class="wide" data-a="short">Korter trainen</button>':''}<button class="warn" data-a="${live?'discard':'wremove'}">Training ${live?'weggooien':'verwijderen'}</button></div>`;
   return h;
 },

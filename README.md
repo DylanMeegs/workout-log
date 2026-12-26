@@ -7,4 +7,4 @@ Simpele workout app voor op de telefoon. Werkt zonder internet en is te installe
 - `android/`: kleine Android-app om de web-app heen, voor de aftellende melding en zachtere muziek. Zie `android/bouw.sh`; het ondertekende bestand is `app/workout-log.apk`.
 - `sw.js`: bewaart de app offline. Verander `VERSION` bij elke wijziging, anders krijgt niemand de nieuwe versie.
 
-Lettertype: Barlow (SIL Open Font License).
+Lettertypen: Sora en DM Sans (SIL Open Font License).
