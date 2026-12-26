@@ -60,22 +60,21 @@ label>*{margin-top:4px;color:var(--ink)}
 .hero{margin:16px 0 0;padding:20px 18px;border-radius:28px;background:var(--fill)}
 .hero h1{font-size:clamp(24px,7vw,30px);line-height:1.12;margin:4px 0 0}
 .hero button{background:var(--btn);color:var(--btnink);margin-top:16px}
-.ht{display:flex;gap:18px;align-items:center}.ht p{color:var(--soft);font-size:15px}
 .ring{position:relative;flex:none;display:grid;place-items:center;text-align:center}
 .ring svg{position:absolute;inset:0;width:100%;height:100%;transform:rotate(-90deg)}
 .ring circle{fill:none;stroke:var(--o)}.ring .d{stroke:var(--c)}
 .ring>span{position:relative;font:700 15px/1.1 var(--head);font-variant-numeric:tabular-nums}
 .ring>span svg{position:static;display:block;width:22px;height:22px;transform:none;fill:none;stroke:currentColor;stroke-width:3.2;stroke-linecap:round;stroke-linejoin:round}
-.ring.big>span{font-size:38px}.ring.mid>span{font-size:24px}.ring small{display:block;font:500 14px/1.2 "DM Sans",system-ui,sans-serif;color:var(--soft);margin-top:3px}
+.ring.big>span{font-size:38px}.ring small{display:block;font:500 14px/1.2 "DM Sans",system-ui,sans-serif;color:var(--soft);margin-top:3px}
 /* schuifjes: een lijn met een knop op de waarde */
-.sl{position:relative;height:24px;margin:0 11px}
-.sl::before{content:"";position:absolute;inset:9px -11px;border-radius:3px;background:var(--zone)}
-.sl u{position:absolute;top:1px;bottom:1px;border-radius:11px;background:var(--zone)}
-.sl i{position:absolute;top:9px;height:6px;border-radius:3px;background:var(--c)}
+.sl{position:relative;height:16px;margin:0 7px}
+.sl::before{content:"";position:absolute;inset:6px -7px;border-radius:2px;background:var(--zone)}
+.sl u{position:absolute;top:2px;bottom:2px;border-radius:6px;background:var(--zone)}
+.sl i{position:absolute;top:6px;height:4px;border-radius:2px;background:var(--c)}
 .sl i.h{background:var(--o)}
-.sl b{position:absolute;top:1px;width:22px;height:22px;margin-left:-11px;border-radius:50%;background:var(--c);border:5px solid var(--c)}
+.sl b{position:absolute;top:1px;width:14px;height:14px;margin-left:-7px;border-radius:50%;background:var(--c);border:3px solid var(--c)}
 .sl b.low{background:var(--bg)}
-.sl s{position:absolute;left:50%;top:3px;height:18px;width:2px;margin-left:-1px;background:var(--mid)}
+.sl s{position:absolute;left:50%;top:2px;height:12px;width:2px;margin-left:-1px;background:var(--mid)}
 .dv{display:grid;grid-template-columns:minmax(0,1.15fr) minmax(0,1fr) 58px;gap:8px 10px;align-items:center;margin:18px 0 0}
 .dv dt{line-height:1.2;font-weight:500;font-size:15px;overflow-wrap:anywhere}.dv dd{margin:0}
 .dv .n{font:700 16px var(--head);text-align:right;letter-spacing:-.02em}
@@ -90,7 +89,7 @@ label>*{margin-top:4px;color:var(--ink)}
 .mus dt{line-height:1.2;overflow-wrap:anywhere}.mus dd{margin:0}.mus .b{height:14px}.mus .b i{display:block;height:100%;border-radius:7px;background:var(--c,var(--btn))}
 .mus dd:nth-of-type(even){text-align:right;font-weight:700;white-space:nowrap}
 .mh{margin:0 0 8px}
-.key{display:flex;flex-wrap:wrap;gap:4px 16px;margin:0 0 14px}.key i{display:inline-block;vertical-align:-2px;width:14px;height:14px;margin-right:6px;border-radius:50%;background:var(--ink);border:4px solid var(--ink)}.key .l{background:var(--bg)}.key .h{height:6px;border:0;border-radius:3px;vertical-align:2px;background:var(--mid)}.key .z{width:22px;border:0;border-radius:7px;background:var(--zone)}
+.key{display:flex;flex-wrap:wrap;gap:4px 16px;margin:0 0 14px}.key i{display:inline-block;vertical-align:-2px;width:12px;height:12px;margin-right:6px;border-radius:50%;background:var(--ink);border:3px solid var(--ink)}.key .l{background:var(--bg)}.key .h{height:4px;border:0;border-radius:3px;vertical-align:2px;background:var(--mid)}.key .z{width:22px;border:0;border-radius:7px;background:var(--zone)}
 .dash{display:flex;gap:12px;align-items:center;margin-top:16px;padding:12px 16px;border-radius:20px;background:var(--fill);font-size:15px}.dash span{flex:1}.dash+.dash{margin-top:8px}.steps{padding-left:22px;margin:0}.steps li+li{margin-top:8px}.dash button{background:var(--btn);color:var(--btnink)}
 /* rusttimer */
 #rest{position:fixed;inset:auto 0 0;z-index:3;border-radius:26px 26px 0 0;overflow:hidden;background:light-dark(#201a2b,#3a3149);color:#fff;padding-bottom:env(safe-area-inset-bottom,0)}
@@ -786,7 +785,7 @@ function muscles(){
 function week(){
   const m=muscles(),c=cfg(),lo=c.goal,hi=Math.max(lo,c.goalHi),mx=Math.max(hi*1.2,...Object.values(m).map(x=>x.d+x.i/2)),known=Object.values(GR).flat(),rest=Object.keys(m).filter(k=>!known.includes(k));
   if(!Object.keys(m).length)return'';
-  const row=k=>{const x=m[k],at=n=>Math.min(100,n/mx*100);return`<dt>${esc(k).replace("/","/<wbr>")}</dt><dd class="${gc(k)}"><div class="sl"><u style="left:${at(lo)}%;width:${Math.max(4,at(hi)-at(lo))}%"></u>${x.i?`<i class="h" style="left:0;width:${at(x.d+x.i/2)}%"></i>`:''}<i style="left:-11px;width:calc(${at(x.d)}% + 11px)"></i><b class="${x.d<lo?'low':''}" style="left:${at(x.d)}%"></b></div></dd><dd>${f(x.d,1)}${x.w.size?` <span class="soft sm">in ${x.w.size}×</span>`:''}</dd>`};
+  const row=k=>{const x=m[k],at=n=>Math.min(100,n/mx*100);return`<dt>${esc(k).replace("/","/<wbr>")}</dt><dd class="${gc(k)}"><div class="sl"><u style="left:${at(lo)}%;width:${Math.max(4,at(hi)-at(lo))}%"></u>${x.i?`<i class="h" style="left:0;width:${at(x.d+x.i/2)}%"></i>`:''}<i style="left:-7px;width:calc(${at(x.d)}% + 7px)"></i><b class="${x.d<lo?'low':''}" style="left:${at(x.d)}%"></b></div></dd><dd>${f(x.d,1)}${x.w.size?` <span class="soft sm">in ${x.w.size}×</span>`:''}</dd>`};
   return`<h2>Directe sets, laatste 7 dagen</h2><p class="key sm soft"><span><i></i>Doel gehaald</span><span><i class="l"></i>Nog onder je doel</span><span><i class="h"></i>Indirect, telt half</span><span><i class="z"></i>Doel: ${f(lo)} tot ${f(hi)}</span></p>`+
   Object.entries({...GR,...(rest.length?{Overig:rest}:{})}).map(([g,l])=>[g,l.filter(k=>m[k])]).filter(x=>x[1].length).map(([g,l])=>`<h3 class="mh">${g}</h3><dl class="mus">${l.map(row).join('')}</dl>`).join('')+
   `<p class="soft sm">Het getal is je directe sets, en in hoeveel trainingen. Partials maken een set zwaarder: 8 reps + 4 partials telt als ${f(1+cfg().pw/200)} set. Opwarmsets tellen niet mee.</p>`;
@@ -1037,7 +1036,7 @@ home(){
   if(!w)h=`<section class="hero"><p>Mijn workout log</p><h1>${ro.length?'Klaar voor je eerste training':'Begin met je eerste routine'}</h1>${bar}${ro.length?'':'<button class="wide" data-a="newRoutine">Routine maken</button>'}</section>`;
   else{
     const v=verdict(w),c=v.d==null?'':cls(v.d),mx=Math.max(.05,...v.known.map(r=>Math.abs(r.d)));
-    h=`<section class="hero"><div class="ht">${v.d==null?'':ring(112,12,v.known.map(r=>({on:r.d>.005||cls(r.d)==='flat'&&r.x>0,g:gx(r.e)})),pct(v.d),'mid',`${v.known.filter(r=>r.d>.005||cls(r.d)==='flat'&&r.x>0).length} van ${v.known.length} oefeningen beter`)}<div><p>Laatste training, <span style="white-space:nowrap">${day(w.start)}</span></p><h1>${esc(w.name)} ${v.d==null?'staat erin':c==='flat'?'ging gelijk':`ging ${word[c]}`}</h1></div></div>`+
+    h=`<section class="hero"><p class="soft">Laatste training, ${day(w.start)}</p><h1>${esc(w.name)} ${v.d==null?'staat erin':c==='flat'?'ging gelijk':`ging ${pct(v.d).replace(/^[+−-]/,'')} ${word[c]}`}</h1>`+
     (l=>l.length?`<p style="margin-top:14px;font-weight:600">${l.length===1?'Record':l.length+' records'}: ${l.map(e=>esc(nameOf(e))).join(', ')}</p>`:'')(records(w))+
     (v.known.length?`<dl class="dv">${v.rows.map(r=>`<dt>${esc(nameOf(r.e))}</dt>`+(r.d==null?`<dd></dd><dd class="n">${r.p?'n.v.t.':'nieuw'}</dd>`:`<dd class="${gx(r.e)}">${(q=>`<div class="sl"><s></s><i style="left:${Math.min(50,q)}%;width:${Math.abs(q-50)}%"></i><b class="${r.d<-.005?'low':''}" style="left:${q}%"></b></div>`)(50+r.d/mx*50)}</dd><dd class="n">${cls(r.d)==='flat'&&r.x?(r.x>0?'+':'−')+Math.abs(r.x)+' part.':pct(r.d)}</dd>`)).join('')}</dl>`:'<p style="margin-top:14px">De volgende keer zie je hier per oefening of je vooruitging.</p>')+'</section>';
   }
