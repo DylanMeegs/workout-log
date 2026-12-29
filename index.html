@@ -1426,7 +1426,7 @@ function begin(name,routineId,items){
 }
 function clean(w){
   const o=copy(w);delete o.rev;
-  o.entries.forEach(e=>{e.sets=e.sets.filter(s=>s.done&&s.reps>0).map(s=>({kg:s.kg||0,reps:s.reps,...(s.part?{part:s.part}:{}),...(s.rir!=null?{rir:s.rir}:{}),...(s.warm?{warm:true}:{})}));e.name=nameOf(e);const x=S.ex[e.exId]||e;e.muscle=x.muscle||'';e.sec=secOf(x);e.variation=varName(e)||null});
+  o.entries.forEach(e=>{e.sets=e.sets.filter(s=>s.done&&s.reps>0).map(s=>({kg:s.kg||0,reps:s.reps,...(s.part?{part:s.part}:{}),...(s.rir!=null?{rir:s.rir}:{}),...(s.warm?{warm:true}:{}),...(s.t?{t:s.t}:{})}));e.name=nameOf(e);const x=S.ex[e.exId]||e;e.muscle=x.muscle||'';e.sec=secOf(x);e.variation=varName(e)||null});
   o.entries=o.entries.filter(e=>e.sets.length);o.date=ymd(new Date(o.start));return o;
 }
 const recent=()=>{const l=x=>past(x.id,undefined)[0]?.w.start||'';return Object.values(S.ex).filter(x=>!x.off).map(x=>[l(x),x]).sort((a,b)=>b[0].localeCompare(a[0])||a[1].name.localeCompare(b[1].name,'nl')).map(a=>a[1])};
@@ -1471,7 +1471,7 @@ create:()=>{newName=q.trim();sheet(`<h3>${esc(newName)}</h3>${musForm({},i=>`id=
 createOk:()=>{const[m,...b]=[0,1,2].map(i=>$('#nm'+i).value);if(!m)return $('#nm0').focus();chosen(makeEx(newName,m,[...new Set(b)].filter(k=>k&&k!==m)).id)},
 open:d=>{open=open===+d.n?-1:+d.n;render();if(open>=0){const el=document.querySelectorAll('.ex')[open],y=el.getBoundingClientRect().top;if(y<60||y>innerHeight*.5)el.scrollIntoView({block:'start'})}},
 addSet:()=>{cur().entries[open].sets.push(blank(1)[0]);changed();render()},
-done:d=>{const w=cur(),e=w.entries[open],s=e.sets[d.n],g=s.warm?s.plan:ghosts(e,w).g[d.n];if(s.done)s.done=false;else{if(s.reps==null)s.part??=g?.part??null;s.kg??=g?.kg??null;s.reps??=g?.reps??null;if(!s.reps)return $(`#s${d.n}reps`).focus();s.done=true;if(V.v==='workout')e.t??=new Date().toISOString();rested(s)}changed();render()},
+done:d=>{const w=cur(),e=w.entries[open],s=e.sets[d.n],g=s.warm?s.plan:ghosts(e,w).g[d.n];if(s.done){s.done=false;if(V.v==='workout')delete s.t}else{if(s.reps==null)s.part??=g?.part??null;s.kg??=g?.kg??null;s.reps??=g?.reps??null;if(!s.reps)return $(`#s${d.n}reps`).focus();s.done=true;if(V.v==='workout'){s.t=new Date().toISOString();e.t??=s.t}rested(s)}changed();render()},
 setmenu:d=>{const s=cur().entries[open].sets[d.n];sheet(`<h3>Set ${+d.n+1}</h3><button class="wide" data-a="warm" data-n="${d.n}">${s.warm?'Maak hier een gewone set van':'Maak hier een opwarmset van'}</button><button class="wide warn" data-a="sdel" data-n="${d.n}">Set verwijderen</button><button class="wide" data-a="shut">Annuleren</button>`)},
 warm:d=>{const s=cur().entries[open].sets[d.n];s.warm=!s.warm;delete s.plan;changed();shut();render()},
 sdel:d=>{cur().entries[open].sets.splice(d.n,1);changed();shut();render()},
@@ -1515,10 +1515,10 @@ document.addEventListener('keydown',e=>{if(e.key!=='Enter')return;if(e.target.id
 const I={
 rname:v=>{const r=S.ro[V.id];r.name=v.trim()||'Nieuwe routine';put('ro',r)},
 wname:v=>{edit.name=v.trim()||'Training'},
-wdate:v=>{if(!v)return;const[y,m,d]=v.split('-').map(Number),o=new Date(edit.start),n=new Date(o);n.setFullYear(y,m-1,d);if(edit.end)edit.end=new Date(+new Date(edit.end)+(n-o)).toISOString();edit.entries.forEach(e=>{if(e.t)e.t=new Date(+new Date(e.t)+(n-o)).toISOString()});edit.start=n.toISOString()},
+wdate:v=>{if(!v)return;const[y,m,d]=v.split('-').map(Number),o=new Date(edit.start),n=new Date(o);n.setFullYear(y,m-1,d);if(edit.end)edit.end=new Date(+new Date(edit.end)+(n-o)).toISOString();edit.entries.forEach(e=>[e,...e.sets].forEach(x=>{if(x.t)x.t=new Date(+new Date(x.t)+(n-o)).toISOString()}));edit.start=n.toISOString()},
 wnote:v=>{cur().note=v;changed()},enote:v=>{cur().entries[open].note=v;changed()},
 set:(v,d)=>{const s=cur().entries[open].sets[d.n],n=num(v);s[d.k]=n!=null&&d.k!=='kg'?Math.round(n):n;
-  if(d.k==='reps'){delete s.rir;const was=s.done;s.done=n>0;if(s.done&&!was)rested(s);const e=cur().entries[open];if(s.done&&V.v==='workout')e.t??=new Date().toISOString();if(s.done&&s.kg==null){const g=s.warm?s.plan:ghosts(cur().entries[open],cur()).g[d.n];if(g){s.kg=g.kg;$(`#s${d.n}kg`).value=f(g.kg)}}}
+  if(d.k==='reps'){delete s.rir;const was=s.done;s.done=n>0;if(s.done&&!was)rested(s);const e=cur().entries[open];if(s.done&&V.v==='workout'){s.t??=new Date().toISOString();e.t??=s.t}if(s.done&&s.kg==null){const g=s.warm?s.plan:ghosts(cur().entries[open],cur()).g[d.n];if(g){s.kg=g.kg;$(`#s${d.n}kg`).value=f(g.kg)}}}
   changed();patch()},
 xq:v=>{xq=v;$('#xlist').innerHTML=exList()},
 q:v=>{q=v;$('#picks').innerHTML=pickList()},
