@@ -130,6 +130,7 @@ p.fix{white-space:pre-line}
 .adv b{display:block;font:700 19px/1.2 var(--head);margin-bottom:4px}
 .sets{display:grid;grid-template-columns:36px repeat(3,minmax(0,1fr)) 50px;gap:8px}
 .sets .wr{grid-column:1/-1;font-size:14px;color:var(--soft);margin:-4px 0 4px 48px}
+.cut{list-style:none;margin:10px 0;padding:0}.cut li{display:flex;justify-content:space-between;align-items:center;gap:12px;padding:8px 0;border-top:1px solid var(--line);font-size:15px;line-height:1.3}.cut li>:last-child{flex:none;max-width:52%;text-align:right}.cut .min{font-weight:600}.dag{margin:14px 0}.dag .tools{margin-top:10px}
 .wu{list-style:none;margin:12px 0;padding:0}.wu li{display:grid;grid-template-columns:1fr 1.3fr;gap:12px;padding:10px 0;border-top:1px solid var(--line)}.lnk{background:none;padding:0;min-height:0;text-decoration:underline;font:inherit;color:inherit}
 .sets>span{font-size:14px;color:var(--soft);text-align:center}
 .sets input{text-align:center;font:700 20px/1 var(--head);height:50px;padding:2px;letter-spacing:-.02em}
@@ -505,12 +506,35 @@ async function getReady(){
     ready={at:Date.now(),v:o.versie||SCRIPTV,d:d&&/^\d{4}-\d\d-\d\d$/.test(d.datum)?d:null};
   }catch(e){if(e?.code!=='script')return;ready={at:Date.now(),v:1,d:null}}
   try{localStorage.setItem(HK,JSON.stringify(ready))}catch{}
-  if(V.v==='home'||V.v==='settings')soft();
+  if(V.v==='home'||V.v==='settings'||V.v==='workout')soft();
 }
-const SCEN={A:['Train zoals gepland','Ga voor je doelen.'],B:['Doe je volledige programma','Stop bij de laatste sets van je grote oefeningen 1 rep voor falen. Doe geen extra sets.'],C:['Doe het vandaag rustiger','Doe ongeveer 60% van je sets, met 1 tot 2 reps voor falen. Kies daarvoor in je training Korter trainen.']};
+const SCEN={A:['Train zoals gepland','Ga voor je doelen.'],B:['Doe je volledige programma','Stop bij de laatste sets van je grote oefeningen 1 rep voor falen. Doe geen extra sets.'],C:['Doe het vandaag rustiger','Doe ongeveer 60% van je sets, met 1 tot 2 reps voor falen.']};
 const readyNow=()=>{const d=ready.d;return d&&d.datum===ymd(new Date())&&SCEN[d.scenario]?d:null};
-const readyBox=()=>{const d=readyNow();if(!d)return'';const[a,b]=SCEN[d.scenario],n=num(d.score);
-  return`<div class="adv" style="margin-top:16px"><b>${a}</b><p class="sm">${n!=null?`Je herstel is ${f(n,0)} van de 100. `:''}${typeof d.tekst==='string'&&d.tekst.trim()?esc(d.tekst.trim().slice(0,300)):b}</p></div>`};
+const readyBox=nx=>{const d=readyNow();if(!d)return'';const[a,b]=SCEN[d.scenario],n=num(d.score),w=nx&&!S.active?.entries.length&&{id:'',start:new Date().toISOString(),routineId:nx.id,entries:nx.items.map(i=>({exId:i.exId,sets:blank(i.sets)}))},o=w&&d.scenario==='C'&&shorter(w,true),x=w?bonus(w):null;
+  return`<div class="adv" style="margin-top:16px"><b>${a}</b><p class="sm">${n!=null?`Je herstel is ${f(n,0)} van de 100. `:''}${typeof d.tekst==='string'&&d.tekst.trim()?esc(d.tekst.trim().slice(0,300)):b}</p>${o&&o.to<o.from?`<p class="sm" style="margin-top:10px;font-weight:600">${esc(nx.name)}: ${o.to} van je ${o.from} sets</p>${cutList(w,o)}<p class="soft sm">In je training kies je zelf of je dit overneemt.</p>`:''}${x?.length?`<p class="sm" style="margin-top:10px"><strong>Je zit er lekker in.</strong> Heb je tijd, dan kan er in je training een set bij: ${x.map(q=>esc(q.x.name)).join(' of ')}.</p>`:''}</div>`};
+/* Advies per oefening bovenaan je training. Er verandert pas iets als je het overneemt, en je routine blijft altijd gelijk. */
+function dayBox(w){
+  if(w!==S.active)return'';
+  const v=w.adv,d=readyNow(),n=d&&num(d.score),h=n!=null?`Je herstel is ${f(n,0)} van de 100. `:'';
+  if(v?.on)return`<div class="adv dag"><b>Je volgt het advies van vandaag</b><p class="sm">Stop 1 tot 2 reps voor falen. Je doelen zijn daarop aangepast.</p><div class="tools"><button data-a="advUndo">Terug naar normaal</button></div></div>`;
+  const add=v?.add||[],done=add.length?`<p class="sm">Erbij gezet: ${add.map(a=>esc(exOf(a.exId).name)).join(', ')}.</p><div class="tools"><button data-a="bonusUndo">Weer weghalen</button></div>`:'';
+  if(v?.no)return'';
+  if(d?.scenario==='C'){
+    const o=shorter(w,true);if(o.to>=o.from)return'';
+    return`<div class="adv dag"><b>Advies: ${o.to} van je ${o.from} sets</b><p class="sm">${h}Stop 1 tot 2 reps voor falen. Ben je ziek, sla dan over.</p>${cutList(w,o)}<div class="tools"><button class="pri" data-a="advOk">Overnemen</button><button data-a="advNo">Mijn eigen training</button></div></div>`;
+  }
+  const x=bonus(w);if(!x.length)return done&&`<div class="adv dag"><b>Extra set</b>${done}</div>`;
+  return`<div class="adv dag"><b>Je zit er vandaag lekker in</b>${done}<p class="sm">${h}${d.eten?'Je at gisteren ook genoeg. ':''}Heb je tijd, dan kun je 1 set toevoegen. ${x.length>1?'Kies er een:':''}</p><ul class="cut">${x.map(q=>`<li><span>${esc(q.x.name)}${q.i<0?', extra oefening':''}<br><span class="soft sm">${esc(q.why)}</span></span><button data-a="bonusAdd" data-id="${q.x.id}">+ 1 set</button></li>`).join('')}</ul><div class="tools"><button data-a="advNo">Nee, dank je</button></div></div>`;
+}
+/* Regel in de oefening zelf. */
+function dayRow(e,w){
+  if(w!==S.active)return'';
+  const b=w.adv?.on&&w.adv.base[e.id],d=readyNow();
+  if(b)return`<p class="sm"><b>Normaal ${b}, vandaag ${w.adv.to[e.id]}</b></p>`;
+  if(!w.adv?.on&&d&&(d.scenario==='B'||(d.scenario==='A'&&d.alarm&&d.alarm!=='geen'))&&heft(exOf(e.exId)).load===3)return'<p class="sm"><b>Vandaag</b> Stop bij je laatste set 1 rep voor falen.</p>';
+  return'';
+}
+const cutList=(w,o)=>`<ul class="cut">${o.e.map(x=>{const e=w.entries[x.i];return`<li><span>${esc(exOf(e.exId).name)}${x.why&&x.n<x.was?`<br><span class="soft sm">${x.why}</span>`:''}</span><span class="${x.n<x.was?'min':'soft'}">${x.n<x.was?`normaal ${x.was}, vandaag ${x.n||'overslaan'}`:x.was+(x.was===1?' set':' sets')}</span></li>`}).join('')}</ul>`;
 /* ---------- Overzetten naar de Android-app ----------
    De app heeft eigen opslag. De web-app maakt een laatste back-up en geeft de Drive-koppeling door; de app haalt alles daar op. */
 const APPV=2,APK='app/workout-log.apk',MK='workoutlog.moved';
@@ -598,7 +622,7 @@ const cls=x=>x>.005?'up':x<-.005?'down':'flat';
 const word={up:'beter',down:'minder',flat:'gelijk'};
 function verdict(w){
   const rows=w.entries.filter(e=>work(e).length).map(e=>{
-    const p=past(e.exId,e.varId,w.start,w.id)[0];
+    const p=hard(past(e.exId,e.varId,w.start,w.id))[0];
     return{e,p,d:p?compare(work(e),p.sets):null,x:p?parts(work(e))-parts(p.sets):0};
   });
   const k=rows.filter(r=>r.d!=null);
@@ -678,8 +702,10 @@ function after(last,j,base,h,ex,q){
   for(let k;at(kg)<lo&&(k=q.down(kg))>=from*.75&&!(at(kg)===lo-1&&at(k)>hi);)kg=k;
   return{kg,reps:Math.max(1,at(kg)),adj:!!b};
 }
+/* Doel op een rustige dag: zelfde gewicht, 1 rep minder dan de vorige keer. */
+const easy=sets=>({kind:'light',sets:sets.map(s=>({kg:s.kg,reps:Math.max(1,s.reps-1)})),why:'Zelfde gewicht als vorige keer. Stop 1 tot 2 reps voor falen, ook als er meer in zit.'});
 function ghosts(e,w){
-  const h=past(e.exId,e.varId,w.start,w.id),p=h[0],q=ladder(e),a=p&&advise(p.sets,exOf(e.exId),q);
+  const h=hard(past(e.exId,e.varId,w.start,w.id)),p=h[0],q=ladder(e),a=p&&(w.adv?.on?easy(p.sets.slice(0,Math.max(1,real(e).length))):advise(p.sets,exOf(e.exId),q));
   let j=0,last=null;
   const g=e.sets.map(s=>{
     if(s.warm)return null;
@@ -711,7 +737,7 @@ const topOf=h=>Math.max(...h.sets.map(e1));
 function streak(h){let b=0;h.forEach((x,i)=>{if(topOf(x)>topOf(h[b]))b=i});return b}
 function stuck(e,before,skip){
   const x=S.ex[e.exId],tr=S.cfg.tr;if(!x||(tr&&!trOver(tr)&&tr.m===x.muscle))return null;
-  const h=past(e.exId,e.varId||null,before,skip),lim=new Date(+new Date(h[0]?.w.start||0)-180*DAY).toISOString(),l=h.filter(z=>z.w.start>lim);
+  const h=hard(past(e.exId,e.varId||null,before,skip)),lim=new Date(+new Date(h[0]?.w.start||0)-180*DAY).toISOString(),l=h.filter(z=>z.w.start>lim);
   if(l.length<8||!topOf(l[0]))return null;
   const n=streak(l),k=x.calm?.[e.varId||'-'];
   return n>=5&&!(k&&l.filter(z=>z.w.start>k).length<6)?{n,best:l[n],days:Math.round((new Date(l[0].w.start)-new Date(l[n].w.start))/DAY)}:null;
@@ -792,24 +818,63 @@ function warmRow(e,w){
   const o=warmPlan(e,w,false);if(!o)return'';
   return o.l.length?`<button class="wide" data-a="warmup">Opwarmen: ${o.l.length} ${o.l.length===1?'set':'sets'}</button>`:`<p class="soft sm">Opwarmen hoeft niet${o.heat===2?', je bent al warm':''}.${o.can?' <button class="lnk" data-a="warmup">Bekijk</button>':''}</p>`;
 }
-/* Kortere training: ongeveer 60% van de sets. Eerst extra sets eraf, daarna oefeningen waarvan de spier al aan de beurt komt. */
-function shorter(w){
-  const e=w.entries.map((e,i)=>({i,done:e.sets.filter(s=>s.done).length,n:e.sets.filter(s=>!s.warm).length,warm:e.sets.filter(s=>s.warm).length,m:exOf(e.exId).muscle})),sum=()=>e.reduce((t,x)=>t+x.n,0),from=sum(),goal=Math.max(1,Math.ceil(from*.6));
+/* ---------- Minder of meer sets ----------
+   Voorrang: oefeningen die in een korte basistraining als eerste wegvallen, tellen als laag. Per oefening aan te passen (x.prio: 1 laag, 2 normaal). */
+const LOWEX=/hip.?(ab|ad)duct|sus machine|hip thrust|shrug|front raise|rear delt|face pull|kickback|crunch/i,LOWM=['Adductoren','Achterste delta','Onderarmen','Buikspieren'];
+const lowPrio=x=>x.prio?x.prio===1:LOWEX.test(x.name)||LOWM.includes(x.muscle);
+/* Hoe hard heeft een spier sets nodig? 0 = krijgt al veel of groeit goed, 1 = krijgt te weinig of gaat achteruit. */
+function needOf(m){
+  const N=index().need??={};if(N[m])return N[m];
+  const c=cfg(),hi=Math.max(c.goal+1,c.goalHi),l=load(m,Date.now(),28),t=trend(m,84),v=l.d+l.i/2;
+  return N[m]={d:l.d,v,s:t?.s,n:Math.max(0,Math.min(1,(hi-v)/hi+(t?.s==='up'?-.25:t?.s==='down'?.25:0)))};
+}
+/* Ongeveer 60% van de sets. Eerst wat het minst belangrijk is, dan tweede sets van spieren die al veel krijgen, en pas als laatste een oefening waarvan de spier anders niets krijgt. */
+function shorter(w,day=false){
+  const e=w.entries.map((e,i)=>{const x=exOf(e.exId),n=e.sets.filter(s=>!s.warm).length;return{i,x,m:x.muscle,done:e.sets.filter(s=>s.done&&!s.warm).length,n,was:n}}),sum=()=>e.reduce((t,x)=>t+x.n,0),from=sum(),goal=Math.max(1,day?Math.round(from*.6):Math.ceil(from*.6)),tr=S.cfg.tr&&!trOver(S.cfg.tr)?S.cfg.tr.ex:null;
   while(sum()>goal){
-    const l=e.filter(x=>x.n>Math.max(1,x.done)).sort((a,b)=>b.n-a.n||b.i-a.i)[0];
-    if(l){l.n--;continue}
-    const d=[...e].reverse().find(x=>x.n&&!x.done&&x.m&&e.some(y=>y!==x&&y.n&&y.m===x.m));
-    if(!d)break;d.n=0;
+    let b=null;
+    for(const x of e){
+      if(x.n<=x.done||x.n<1)continue;
+      const need=x.m?needOf(x.m):{n:.5},twin=x.m&&e.some(y=>y!==x&&y.n&&y.m===x.m),low=lowPrio(x.x);
+      const p=(low?need.n/2:x.n>1?1+need.n:twin?2.2+need.n:4+need.n)+(x.x.id===tr?.9:0);
+      if(!b||p<=b.p)b={p,x,why:low?'Minder belangrijk':x.n>1?(need.n<.35?'Deze spier krijgt al veel sets':'Eén set blijft staan'):twin?'Deze spier komt al aan de beurt':''};
+    }
+    if(!b)break;b.x.n--;b.x.why=b.why||b.x.why;
   }
   return{e,from,to:sum()};
 }
+/* Een set erbij op een goede dag. Alleen bij hoog herstel, zonder alarm, als je gisteren genoeg at (als het dashboard dat meegeeft) en als deze training niet al lang duurt.
+   Een spier in een lopend proefje blijft met rust, en tijdens het schema van 8 weken komt er hooguit 1 set bij, zodat je later nog kunt zien wat werkt. */
+const GOOD=75,LONG=80;
+function bonus(w){
+  const d=readyNow(),c=cfg(),v=w.adv;
+  if(!d||d.scenario!=='A'||(d.alarm&&d.alarm!=='geen')||!(num(d.score)>=GOOD)||d.eten?.genoeg===false||v?.no||v?.on||(v?.add?.length||0)>=(planOn()?1:2)||!w.entries.length)return[];
+  const l=all().filter(q=>q.routineId&&q.routineId===w.routineId&&q.end&&!q.light).slice(0,3).map(q=>(new Date(q.end)-new Date(q.start))/6e4).filter(t=>t>0&&t<240);
+  if(l.length&&mean(l)>LONG)return[];
+  const tr=S.cfg.tr&&!trOver(S.cfg.tr)?S.cfg.tr.m:null,now=noon(new Date()),tom=isoDay(noon(now,1)),dy=daysOf(),out=[];
+  const busy=new Set(routines().filter(r=>(dy[r.id]||[]).includes(tom)).flatMap(r=>r.items.map(i=>exOf(i.exId).muscle)));
+  for(const q of all()){if(+new Date(q.start)<Date.now()-2*DAY)break;for(const e of q.entries)if(work(e).length)busy.add((S.ex[e.exId]||e).muscle)}
+  const inW=m=>w.entries.reduce((t,e)=>t+(exOf(e.exId).muscle===m?real(e).length:0),0),added=new Set((v?.add||[]).map(a=>a.exId));
+  const cand=(x,i)=>{
+    const m=x.muscle;if(!m||m===tr||OPT.includes(m)||added.has(x.id)||x.off||(heft(x).load===3&&GR.Benen.includes(m)))return;
+    const k=needOf(m);if(k.v>=c.goalHi||(k.d>=c.goal&&k.s==='up'))return;
+    const short=Math.max(0,(c.goal-k.d)/c.goal),p=(short+(k.s==='down'?.4:k.s==='flat'?.3:k.s==='up'?-.2:.1))*(lowPrio(x)?.5:1)-(i<0?.1:0);
+    if(p>.12)out.push({x,i,p,m,why:k.d<c.goal?`${m} krijgt ${f(k.d,1)} sets per week, je doel is ${f(c.goal)}`:k.s==='down'?`${m} gaat achteruit`:`${m} groeit nu niet duidelijk`});
+  };
+  w.entries.forEach((e,i)=>{const x=exOf(e.exId),n=real(e).length;if(n&&n<(x.muscle==='Zijdelta'?2:3)&&inW(x.muscle)<4)cand(x,i)});
+  const ids=new Set(routines().flatMap(r=>r.items.map(i=>i.exId)));
+  for(const id of ids){const x=S.ex[id];if(x&&!inW(x.muscle)&&!busy.has(x.muscle)&&doneIn(id,since(56)).length>1)cand(x,-1)}
+  const seen=new Set();return out.sort((a,b)=>b.p-a.p).filter(q=>!seen.has(q.m)&&seen.add(q.m)).slice(0,2);
+}
+/* Rustige dagen (bewust niet tot falen) tellen niet als maat voor je volgende doel of je trend. */
+const hard=h=>{const l=h.filter(z=>!z.w.light);return l.length?l:h};
 const shortText=w=>{const o=shorter(w);return o.e.filter(x=>x.n<w.entries[x.i].sets.filter(s=>!s.warm).length).map(x=>`<li>${esc(nameOf(w.entries[x.i]))}: ${x.n?x.n+(x.n===1?' set':' sets'):'overslaan'}</li>`).join('')};
 function focus(){
   const seen=new Map(),lim=new Date(Date.now()-28*864e5).toISOString();
   for(const w of all())if(w.start>lim)for(const e of w.entries)if(work(e).length&&S.ex[e.exId]&&!S.ex[e.exId].off&&(e.varId||!past(e.exId,undefined)[0].e.varId)){const k=e.exId+'|'+(e.varId||'');seen.has(k)||seen.set(k,e)}
   const out=[];
   for(const e of seen.values()){
-    const h=past(e.exId,e.varId||null),d=h[1]?compare(h[0].sets,h[1].sets):null,d2=h[2]?compare(h[1].sets,h[2].sets):null;
+    const h=hard(past(e.exId,e.varId||null)),d=h[1]?compare(h[0].sets,h[1].sets):null,d2=h[2]?compare(h[1].sets,h[2].sets):null;
     let st;const long=h[3]?compare(h[0].sets,h[3].sets):null,px=h[3]?parts(h[0].sets)-parts(h[3].sets):0;
     const add=(p,t)=>out.push({p,e,t});
     if(d!=null&&cls(d)==='down'&&d2!=null&&cls(d2)==='down')add(4,'Twee keer achter elkaar minder. Kijk naar slaap, eten en rust.');
@@ -855,7 +920,7 @@ function before(w){
 function points(m,from,to){
   const by=index().by,g={};
   for(const x of Object.values(S.ex))if(x.muscle===m)for(const{w,e,sets}of by[x.id]||[]){
-    const t=+new Date(w.start);if(t<=from)break;if(t>to)continue;
+    const t=+new Date(w.start);if(t<=from)break;if(t>to||w.light)continue;
     const k=Math.max(...sets.map(e1));if(k>0)(g[x.id+'|'+(e.varId||'')]??=[]).push({t:t/DAY,y:Math.log(k)+TIRED*before(w).get(e),w:w.id});
   }
   /* Meer dan 20% van het midden af is een ander apparaat of een tikfout. */
@@ -876,10 +941,10 @@ function trend(m,days,to=Date.now()){
   return{r,e,n,s:r-e>0?'up':r+e<0?'down':e>.025?'unsure':'flat'};
 }
 /* Gemiddeld per week over de laatste 8 weken. */
-function load(m,to=Date.now()){
+function load(m,to=Date.now(),days=56){
   const o={d:0,i:0};
-  for(const w of all()){const t=+new Date(w.start);if(t>to)continue;if(t<=to-56*DAY)break;
-    for(const e of w.entries){const x=S.ex[e.exId]||e,n=stim(e)/8;if(x.muscle===m)o.d+=n;else if(secOf(x).includes(m))o.i+=n}}
+  for(const w of all()){const t=+new Date(w.start);if(t>to)continue;if(t<=to-days*DAY)break;
+    for(const e of w.entries){const x=S.ex[e.exId]||e,n=stim(e)/days*7;if(x.muscle===m)o.d+=n;else if(secOf(x).includes(m))o.i+=n}}
   return o;
 }
 const since=d=>Date.now()-d*DAY;
@@ -1091,7 +1156,7 @@ home(){
     (v.known.length?`<dl class="dv">${v.rows.map(r=>`<dt>${esc(nameOf(r.e))}</dt>`+(r.d==null?`<dd></dd><dd class="n">${r.p?'n.v.t.':'nieuw'}</dd>`:`<dd class="${gx(r.e)}">${(q=>`<div class="sl"><s></s><i style="left:${Math.min(50,q)}%;width:${Math.abs(q-50)}%"></i><b class="${r.d<-.005?'low':''}" style="left:${q}%"></b></div>`)(50+r.d/mx*50)}</dd><dd class="n">${cls(r.d)==='flat'&&r.x?(r.x>0?'+':'−')+Math.abs(r.x)+' part.':pct(r.d)}</dd>`)).join('')}</dl>`:'<p style="margin-top:14px">De volgende keer zie je hier per oefening of je vooruitging.</p>')+'</section>';
   }
   h+='<div class="go duim">'+(S.active?.entries.length?`<button class="pri" data-a="resume">Verder met ${esc(S.active.name)}</button>`:next?`<button class="pri" data-a="start" data-id="${next.id}">Start ${esc(next.name)}</button><button data-a="tab" data-id="routines">Andere</button>`:w||ro.length?'<button class="pri" data-a="tab" data-id="routines">Training kiezen</button>':'<button data-a="startEmpty">Of start een lege training</button>')+'</div>';
-  if(w&&!(+noon(new Date(w.start))===+noon(new Date())))h+=readyBox();
+  if(w&&!(+noon(new Date(w.start))===+noon(new Date())))h+=readyBox(dn<1?next:null);
   h+=typoBox()+instBox()+moveBox()+dashBox(false);
   if(isEmpty()&&!LINK.url)h+='<div class="dash"><span>Heb je al trainingen in Google Drive staan?</span><button data-a="settings">Koppelen</button></div>';
   if(w){
@@ -1125,8 +1190,9 @@ edit(){
   let h=`<div class="vast"><header class="wbar">${live?'<button data-a="tab" data-id="home" aria-label="Naar home, training blijft open">Home</button>':'<button data-a="cancelEdit">Terug</button>'}<div><h1>${esc(w.name)}</h1></div><button class="pri" data-a="${live?'finish':'saveEdit'}">${live?'Afronden':'Bewaren'}</button></header>${live?`<div class="wh" id="wh">${whead(w,live)}</div>`:''}</div>`;
   if(!live)h+=`<div class="two" style="margin:14px 0"><label>Naam<input id="wname" data-i="wname" value="${esc(w.name)}"></label><label>Datum<input id="wdate" type="date" data-i="wdate" value="${ymd(new Date(w.start))}"></label></div>`;
   if(!live)h+=`<div class="wh" id="wh">${whead(w,live)}</div>`;
+  if(live)h+=dayBox(w);
   h+=w.entries.map((e,i)=>`<section class="ex ${gx(e)} ${i===open?'now':''}"><button data-a="open" data-n="${i}" aria-expanded="${i===open}"><span class="${varName(e)&&i!==open?'':'solo'}">${esc(nameOf(e))}</span>${varName(e)&&i!==open?`<span class="v soft">${esc(varName(e))}</span>`:''}<span class="pl" id="pl${i}">${plates(e)}</span>${(k=>k&&i!==open?`<span class="kg soft">${f(k)} kg</span>`:'')(real(e).find(s=>s.kg)?.kg??ghosts(e,w).g[0]?.kg)}</button>${i===open?panel(e,i,w):''}</section>`).join('');
-  h+=`<div class="stack" style="margin-top:16px"><button class="wide" data-a="pick" data-for="workout">+ Oefening toevoegen</button>${live?'<button class="pri wide" data-a="finish">Training afronden</button>':''}<label>Notitie bij deze training<textarea id="wnote" data-i="wnote" rows="2">${esc(w.note||'')}</textarea></label>${live&&(o=>o.to<o.from)(shorter(w))?'<button class="wide" data-a="short">Korter trainen</button>':''}<button class="warn" data-a="${live?'discard':'wremove'}">Training ${live?'weggooien':'verwijderen'}</button></div>`;
+  h+=`<div class="stack" style="margin-top:16px"><button class="wide" data-a="pick" data-for="workout">+ Oefening toevoegen</button>${live?'<button class="pri wide" data-a="finish">Training afronden</button>':''}<label>Notitie bij deze training<textarea id="wnote" data-i="wnote" rows="2">${esc(w.note||'')}</textarea></label>${live&&!w.adv?.on&&(readyNow()?.scenario!=='C'||w.adv?.no)&&(o=>o.to<o.from)(shorter(w))?'<button class="wide" data-a="short">Korter trainen</button>':''}<button class="warn" data-a="${live?'discard':'wremove'}">Training ${live?'weggooien':'verwijderen'}</button></div>`;
   return h;
 },
 history(){
@@ -1161,7 +1227,7 @@ exercise(){
   (vs.length?`<label>Uitvoering<select id="xva" data-c="xva"><option value="">Zonder uitvoering</option>${varsOf(x).map(v=>`<option value="${v.id}" ${v.id===V.va?'selected':''}>${esc(v.name)}</option>`).join('')}</select></label>`:'')+
   (h.length?`<h2>Geschatte kracht (1RM)</h2><div class="chart"><svg id="chart" role="img" aria-label="Verloop van je geschatte 1RM"></svg><output></output></div><h2>Vorige keren</h2><ul class="list">${h.slice(0,30).map((s,i)=>`<li><button class="item" data-a="detail" data-id="${s.w.id}"><span><b>${day(s.w.start)}</b>${lines(s.sets)}${s.e.note?`<br><span class="soft">${esc(s.e.note)}</span>`:''}</span>${tag(h[i+1]?compare(s.sets,h[i+1].sets):null,h[i+1],h[i+1]?parts(s.sets)-parts(h[i+1].sets):0)}</button></li>`).join('')}</ul>`:'<p style="margin-top:16px">Nog niet gedaan met deze uitvoering.</p>')+
   `<h2>Uitvoeringen</h2>${vs.length?'<p class="soft sm">Achter elke uitvoering staan de stapjes in kg. Heeft een machine ongelijke stappen, vul dan alle gewichten in, zoals 86 93 100.</p><p class="sm" id="vmsg" role="alert"></p>':''}<ul class="list">${vs.map((v,i)=>`<li class="row" style="padding:8px 0"><input class="g" id="v${v.id}" data-i="vname" data-n="${i}" value="${esc(v.name)}" aria-label="Naam uitvoering"><input id="vs${v.id}" data-c="vstep" data-n="${i}" value="${stepText(v)}" placeholder="${stepText(x)||f(c.step)}" autocomplete="off" aria-label="Stapjes in kg voor ${esc(v.name)}" style="width:76px"><button data-a="vdel" data-n="${i}">Weg</button></li>`).join('')}</ul><button class="wide" style="margin-top:12px" data-a="newVar" data-for="exercise">+ Uitvoering</button>
-  <h2>Instellingen</h2><div class="stack"><label>Naam<input id="xname" data-i="xname" value="${esc(x.name)}"></label>${musForm(x,i=>`data-c="xmus" data-n="${i}" id="xm${i}"`)}<div class="two">${fld('lo','Reps vanaf',c.lo)}${fld('hi','Reps tot',c.hi)}${fld('step','Kleinste stap in kg',c.step)}${fld('rest','Rusttijd in seconden',restOf({...x,rest:0}))}</div><p class="soft sm">Leeg betekent: je algemene instelling.${c.ra?' De rusttijd kiest de app dan zelf.':''}</p><label>Zwaarte, voor opwarmen en rust<select id="xheavy" data-c="xheavy"><option value="">Automatisch (${HEAVYN[heft({...x,heavy:0}).load].toLowerCase()})</option>${[3,2,1].map(n=>`<option value="${n}" ${x.heavy===n?'selected':''}>${HEAVYN[n]}</option>`).join('')}</select></label><button class="wide" data-a="xoff">${x.off?'Weer gebruiken':'Deze oefening doe ik niet meer'}</button><button class="warn" data-a="xremove">Oefening verwijderen</button></div>`;
+  <h2>Instellingen</h2><div class="stack"><label>Naam<input id="xname" data-i="xname" value="${esc(x.name)}"></label>${musForm(x,i=>`data-c="xmus" data-n="${i}" id="xm${i}"`)}<div class="two">${fld('lo','Reps vanaf',c.lo)}${fld('hi','Reps tot',c.hi)}${fld('step','Kleinste stap in kg',c.step)}${fld('rest','Rusttijd in seconden',restOf({...x,rest:0}))}</div><p class="soft sm">Leeg betekent: je algemene instelling.${c.ra?' De rusttijd kiest de app dan zelf.':''}</p><label>Zwaarte, voor opwarmen en rust<select id="xheavy" data-c="xheavy"><option value="">Automatisch (${HEAVYN[heft({...x,heavy:0}).load].toLowerCase()})</option>${[3,2,1].map(n=>`<option value="${n}" ${x.heavy===n?'selected':''}>${HEAVYN[n]}</option>`).join('')}</select></label><label>Voorrang bij minder of extra sets<select id="xprio" data-c="xprio"><option value="">Automatisch (${lowPrio({...x,prio:0})?'laag':'normaal'})</option><option value="2" ${x.prio===2?'selected':''}>Normaal</option><option value="1" ${x.prio===1?'selected':''}>Laag, vervalt als eerste</option></select></label><button class="wide" data-a="xoff">${x.off?'Weer gebruiken':'Deze oefening doe ik niet meer'}</button><button class="warn" data-a="xremove">Oefening verwijderen</button></div>`;
 },
 settings(){
   const c=cfg(),fld=(k,l)=>`<label>${l}<input id="c${k}" data-i="cnum" data-k="${k}" inputmode="decimal" value="${f(S.cfg[k])}" placeholder="${f(DEF[k])}"></label>`;
@@ -1239,7 +1305,7 @@ function panel(e,i,w){
   return`<div class="body"><div class="row" style="align-items:end"><label class="g">Uitvoering<select id="evar" data-c="evar"><option value="">Kies uitvoering</option>${vs.map(v=>`<option value="${v.id}" ${v.id===e.varId?'selected':''}>${esc(v.name)}</option>`).join('')}</select></label><button data-a="newVar" data-for="entry" aria-label="Nieuwe uitvoering" style="width:50px;font-size:22px;padding:0">+</button></div>
   ${fixOf(e)?`<p class="sm fix"><b>Vast:</b> ${esc(fixOf(e))}</p>`:''}
   <div class="adv">${a?`<b>Doel: ${advHead(a)}</b><p class="sm">${a.why}</p><p class="sm soft" style="margin-top:6px">Vorige keer (${day(p.w.start)}): ${lines(p.sets)}${p.e.note?`. ${esc(p.e.note)}`:''}</p>`:`<p class="sm">Eerste keer${e.varId?' met deze uitvoering':''}. Kies een gewicht waarmee je ${x.lo??cfg().lo} tot ${x.hi??cfg().hi} reps haalt. Daarna krijg je hier een doel.</p>`}${w===S.active&&S.cfg.tr&&!trOver(S.cfg.tr)&&x.muscle===S.cfg.tr.m?`<p class="sm" style="margin-top:6px">Proefje, dag ${trDay(S.cfg.tr)} van ${S.cfg.tr.days}: ${e.exId===S.cfg.tr.ex?does(S.cfg.tr.kind,esc(x.name))+'. ':''}Blijf bij dezelfde uitvoering.</p>`:''}${(st=>st?`<p class="sm" style="margin-top:8px">Al ${st.n} keer geen betere set (${st.days} dagen).</p><button data-a="stuck" style="margin-top:8px">Wat kan ik doen?</button>`:'')(w===S.active&&stuck(e,w.start,w.id))}</div>
-  ${warmRow(e,w)}
+  ${dayRow(e,w)}${warmRow(e,w)}
   <div class="sets"><span>Set</span><span>Kg</span><span>Reps</span><span>Partials</span><span></span>${e.sets.map((s,j)=>{if(!s.warm)n++;const G=(s.warm?s.plan:g[j])||{};return`<button data-a="setmenu" data-n="${j}" aria-label="Opties voor set ${j+1}">${s.warm?'W':n}</button>${['kg','reps','part'].map(k=>`<input id="s${j}${k}" data-i="set" data-n="${j}" data-k="${k}" inputmode="${k==='kg'?'decimal':'numeric'}" autocomplete="off" aria-label="${{kg:'Kilo',reps:'Reps',part:'Partials'}[k]} set ${j+1}" value="${f(s[k])}" placeholder="${k==='part'?ph(s,G):f(G[k])}">`).join('')}<button class="ok" data-a="done" data-n="${j}" aria-pressed="${!!s.done}" aria-label="Set ${j+1} klaar"><svg viewBox="0 0 24 24"><path d="M4 12l6 6L20 6"/></svg></button>${s.warm&&s.plan?`<p class="wr">${s.plan.kind==='pap'?'Zware single. ':''}Daarna ${KIND[s.plan.kind][0].toLowerCase()} ${mins(s.plan.rest)} rust</p>`:''}`}).join('')}</div>
   <p class="sm" id="shift" role="status">${shift(e,w,g)}</p>
   <button class="wide" data-a="addSet">+ Set</button>
@@ -1468,8 +1534,14 @@ function begin(name,routineId,items){
   S.active={id:uid(),routineId,name,start:new Date().toISOString(),note:'',rev:1,entries:items.map(i=>entry(i.exId,i.sets))};
   open=0;saveActive();go('workout');
 }
+/* Haalt sets weg volgens het advies; gedane sets en opwarmsets blijven staan. */
+function trim(w,o){
+  o.e.forEach(x=>{const e=w.entries[x.i];for(let k=e.sets.length-1;k>=0&&real(e).length>x.n;k--)if(!e.sets[k].done&&!e.sets[k].warm)e.sets.splice(k,1)});
+  w.entries=w.entries.filter((e,i)=>o.e[i].n||o.e[i].done);open=w.entries.findIndex(e=>e.sets.some(s=>!s.done));
+}
 function clean(w){
   const o=copy(w);delete o.rev;
+  if(o.adv){if(o.adv.on)o.light=1;if(o.adv.add?.length)o.extra=o.adv.add.map(a=>a.exId);delete o.adv}
   o.entries.forEach(e=>{e.sets=e.sets.filter(s=>s.done&&s.reps>0).map(s=>({kg:s.kg||0,reps:s.reps,...(s.part?{part:s.part}:{}),...(s.rir!=null?{rir:s.rir}:{}),...(s.warm?{warm:true}:{}),...(s.t?{t:s.t}:{})}));e.name=nameOf(e);const x=S.ex[e.exId]||e;e.muscle=x.muscle||'';e.sec=secOf(x);e.variation=varName(e)||null});
   o.entries=o.entries.filter(e=>e.sets.length);o.date=ymd(new Date(o.start));return o;
 }
@@ -1543,7 +1615,17 @@ wremove:()=>ask('Training verwijderen?','Verwijderen',()=>{del('wo',edit.id);go(
 xoff:()=>{const x=S.ex[V.id];if(x.off)delete x.off;else x.off=true;put('ex',x);render()},toDash:()=>toDash(),link:()=>link(),
 useRemote:()=>{const d=remoteCopy;shut();setBase(d);restore(d)},useLocal:()=>{localStorage.removeItem(BK);shut();render();toDash()},
 stuck:()=>stuckSheet(),stReps:d=>{const x=S.ex[cur().entries[open].exId],c=cfg();for(const k of['lo','hi'])if(+d[k]===c[k])delete x[k];else x[k]=+d[k];calm(x);shut();render()},stCalm:()=>{calm(S.ex[cur().entries[open].exId]);shut();render()},
-short:()=>{const w=cur(),o=shorter(w);ask('Korter trainen?',`Van ${o.from} naar ${o.to} sets`,()=>{const w=cur(),o=shorter(w);o.e.forEach(x=>{const e=w.entries[x.i];for(let k=e.sets.length-1;k>=0&&e.sets.filter(s=>!s.warm).length>x.n;k--)if(!e.sets[k].done&&!e.sets[k].warm)e.sets.splice(k,1)});w.entries=w.entries.filter((e,i)=>o.e[i].n||o.e[i].done);open=w.entries.findIndex(e=>e.sets.some(s=>!s.done));changed();render()},`Alleen voor vandaag, je routine blijft gelijk.</p><ul>${shortText(w)}</ul><p class="sm soft">Handig als je weinig tijd hebt of slecht hersteld bent.`)},
+short:()=>{const w=cur(),o=shorter(w);ask('Korter trainen?',`Van ${o.from} naar ${o.to} sets`,()=>{const w=cur();trim(w,shorter(w));changed();render()},`Alleen voor vandaag, je routine blijft gelijk.</p><ul>${shortText(w)}</ul><p class="sm soft">Handig als je weinig tijd hebt.`)},
+advOk:()=>{const w=cur();if(w?.adv?.on)return;const o=shorter(w,true),base={},to={},gone=[];
+  o.e.forEach(x=>{const e=w.entries[x.i];if(x.n<x.was){base[e.id]=x.was;to[e.id]=x.n;if(!x.n)gone.push({i:x.i,e:copy(e)})}});
+  trim(w,o);w.adv={on:1,score:num(readyNow()?.score),base,to,gone};changed();render()},
+advUndo:()=>{const w=cur(),v=w?.adv;if(!v?.on)return;const now=w.entries[open]?.id;
+  for(const e of w.entries)for(let k=(v.base[e.id]||0)-(v.to[e.id]||0);k>0&&real(e).length<v.base[e.id];k--)e.sets.push(blank(1)[0]);
+  for(const g of v.gone)w.entries.splice(Math.min(g.i,w.entries.length),0,g.e);
+  w.adv={no:1};open=w.entries.findIndex(e=>e.id===now);changed();render()},
+advNo:()=>{const w=cur();w.adv={...w.adv,no:1};changed();render()},
+bonusAdd:d=>{const w=cur(),q=bonus(w).find(q=>q.x.id===d.id);if(!q)return render();const e=q.i<0?entry(d.id,1):w.entries[q.i];if(q.i<0)w.entries.push(e);else e.sets.push(blank(1)[0]);w.adv={...w.adv,add:[...(w.adv?.add||[]),{id:e.id,exId:d.id,nw:q.i<0?1:0}]};changed();render()},
+bonusUndo:()=>{const w=cur(),now=w.entries[open]?.id;for(const a of w.adv?.add||[]){const e=w.entries.find(e=>e.id===a.id);if(!e)continue;const k=e.sets.findLastIndex(s=>!s.warm&&!s.done);if(k>=0)e.sets.splice(k,1);if(a.nw&&!e.sets.length)w.entries.splice(w.entries.indexOf(e),1)}w.adv={no:1};open=w.entries.findIndex(e=>e.id===now);changed();render()},
 year:()=>{V.y=null;go('year')},warmup:()=>{papOn=!!exOf(cur().entries[open].exId).pap;warmSheet()},warmAdd:()=>{const w=cur(),e=w.entries[open],o=warmPlan(e,w,papOn);if(o)e.sets.unshift(...o.l.map(p=>({...blank(1)[0],warm:true,plan:p})));changed();shut();render()},restEx:d=>{const x=S.ex[cur().entries[open].exId];x.rest=+d.s;put('ex',x);render();warmSheet()},plan:async()=>{sheet('<h3>Schema ophalen…</h3><button class="wide" data-a="shut">Annuleren</button>');await look(true);if(!/ophalen/.test($('#sheet h3')?.textContent||''))return;offer?planSheet():shut();render()},plYes:()=>{if(!offer)return;for(const u of S.cfg.plan?.undo||[])doOp(u);const lt=lost(offer);if(lt)regain(lt);S.cfg.plan={...copy(offer),done:0,undo:[]};delete S.cfg.plan.proef;offer=null;localStorage.removeItem(OK_);saveCfg();planTick();shut();render()},plNo:()=>{S.cfg.planNo=offer?.id;offer=null;localStorage.removeItem(OK_);saveCfg();shut();render()},
 plStop:()=>sheet('<h3>Schema stoppen?</h3><button class="pri wide" data-a="plUndo">Stoppen en terugdraaien</button><button class="wide" data-a="plKeep">Stoppen en routines zo houden</button><button class="wide" data-a="shut">Annuleren</button>'),plUndo:()=>{for(const u of S.cfg.plan.undo)doOp(u);A.plKeep()},plKeep:()=>{S.cfg.planNo=S.cfg.plan.id;delete S.cfg.plan;saveCfg();shut();render()},tyYes:()=>fixTypo(true),tyNo:()=>fixTypo(false),nSet:()=>N.openSettings(),readyTry:async()=>{ready={};await getReady();render()},move:()=>moveSheet(),moveGo:()=>moveGo(),moveDone:()=>{setMoved(true);setTimeout(()=>{shut();render()},400)},mBack:()=>{setMoved(false);render()},
 unlink:()=>ask('Ontkoppelen van Google Drive?','Ontkoppelen',()=>{saveLink({});sent=false;dashErr='';render()},'Je trainingen blijven op dit toestel en in Drive staan. Er komen geen nieuwe back-ups meer bij.'),
@@ -1578,6 +1660,7 @@ document.addEventListener('change',e=>{const c=e.target.dataset.c,v=e.target.val
   if(c==='cbool'){S.cfg[e.target.dataset.k]=e.target.checked?1:0;queue('state/settings',copy(S.cfg));if(e.target.dataset.k==='ra')render();if(T.end){saveT();plan()}}
   if(c==='pap'){papOn=e.target.checked;const x=S.ex[cur().entries[open].exId];if(papOn)x.pap=1;else delete x.pap;put('ex',x);warmSheet()}
   if(c==='xheavy'){const x=S.ex[V.id];if(+v)x.heavy=+v;else delete x.heavy;put('ex',x);$('#xrest').placeholder=restOf({...x,rest:0})}
+  if(c==='xprio'){const x=S.ex[V.id];if(+v)x.prio=+v;else delete x.prio;put('ex',x)}
   if(c==='yr'){V.y=v;render()}
   if(c==='hn'){V.nm=v;shown=40;render()}
   if(c==='xva'){V.va=v;render()}
