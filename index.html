@@ -130,7 +130,7 @@ p.fix{white-space:pre-line}
 .adv b{display:block;font:700 19px/1.2 var(--head);margin-bottom:4px}
 .sets{display:grid;grid-template-columns:36px repeat(3,minmax(0,1fr)) 50px;gap:8px}
 .sets .wr{grid-column:1/-1;font-size:14px;color:var(--soft);margin:-4px 0 4px 48px}
-.cut{list-style:none;margin:10px 0;padding:0}.cut li{display:flex;justify-content:space-between;align-items:center;gap:12px;padding:8px 0;border-top:1px solid var(--line);font-size:15px;line-height:1.3}.cut li>:last-child{flex:none;max-width:52%;text-align:right}.cut .min{font-weight:600}.dag{margin:14px 0}.dag .tools{margin-top:10px}
+.cut{list-style:none;margin:10px 0;padding:0}.cut li{display:flex;justify-content:space-between;align-items:center;gap:12px;padding:8px 0;border-top:1px solid var(--line);font-size:15px;line-height:1.3}.cut li>:last-child{flex:none;max-width:52%;text-align:right}.cut .min{font-weight:600}.cut.wkl li{display:block;padding:0}.cut.wkl li>button{max-width:none}.wkl button>span{flex:1;text-align:left}.hero button.wkb{background:none;box-shadow:none;border:0;color:inherit;padding:0;min-height:44px;text-decoration:underline;text-underline-offset:4px}.wkl button{width:100%;max-width:none;color:inherit;display:flex;justify-content:space-between;align-items:center;gap:12px;background:none;box-shadow:none;padding:8px 0;text-align:left;font-weight:400}.wkl span::first-letter{text-transform:uppercase}.dag{margin:14px 0}.dag .tools{margin-top:10px}
 .wu{list-style:none;margin:12px 0;padding:0}.wu li{display:grid;grid-template-columns:1fr 1.3fr;gap:12px;padding:10px 0;border-top:1px solid var(--line)}.lnk{background:none;padding:0;min-height:0;text-decoration:underline;font:inherit;color:inherit}
 .sets>span{font-size:14px;color:var(--soft);text-align:center}
 .sets input{text-align:center;font:700 20px/1 var(--head);height:50px;padding:2px;letter-spacing:-.02em}
@@ -851,8 +851,8 @@ function bonus(w){
   if(!d||d.scenario!=='A'||(d.alarm&&d.alarm!=='geen')||!(num(d.score)>=GOOD)||d.eten?.genoeg===false||v?.no||v?.on||(v?.add?.length||0)>=(planOn()?1:2)||!w.entries.length)return[];
   const l=all().filter(q=>q.routineId&&q.routineId===w.routineId&&q.end&&!q.light).slice(0,3).map(q=>(new Date(q.end)-new Date(q.start))/6e4).filter(t=>t>0&&t<240);
   if(l.length&&mean(l)>LONG)return[];
-  const tr=S.cfg.tr&&!trOver(S.cfg.tr)?S.cfg.tr.m:null,now=noon(new Date()),tom=isoDay(noon(now,1)),dy=daysOf(),out=[];
-  const busy=new Set(routines().filter(r=>(dy[r.id]||[]).includes(tom)).flatMap(r=>r.items.map(i=>exOf(i.exId).muscle)));
+  const tr=S.cfg.tr&&!trOver(S.cfg.tr)?S.cfg.tr.m:null,tom=ymd(noon(new Date(),1)),out=[];
+  const busy=new Set((planDays(3).find(x=>ymd(x.d)===tom)?.r?.items||[]).map(i=>exOf(i.exId).muscle));
   for(const q of all()){if(+new Date(q.start)<Date.now()-2*DAY)break;for(const e of q.entries)if(work(e).length)busy.add((S.ex[e.exId]||e).muscle)}
   const inW=m=>w.entries.reduce((t,e)=>t+(exOf(e.exId).muscle===m?real(e).length:0),0),added=new Set((v?.add||[]).map(a=>a.exId));
   const cand=(x,i)=>{
@@ -998,8 +998,14 @@ const saveCfg=()=>queue('state/settings',copy(S.cfg));
 const OK_='workoutlog.schema';
 let offer=null;try{offer=JSON.parse(localStorage.getItem(OK_)||'null')}catch{}
 const planOn=()=>!!S.cfg.plan&&ymd(new Date())<=S.cfg.plan.eind;
+/* Een afwijkende week uit hetzelfde bestand: {id,dagen:{datum:routine of leeg}}. Wordt één keer overgenomen; daarna is wat je zelf kiest de baas. */
+function takeWeek(k){
+  if(typeof k?.id!=='string'||!k.dagen||S.cfg.wkId===k.id||!Object.keys(S.ro).length)return;
+  const e=Object.entries(k.dagen).filter(([d,r])=>/^\d{4}-\d\d-\d\d$/.test(d)&&d>=ymd(new Date())&&(r===''||S.ro[r]));
+  S.cfg.wk={...Object.fromEntries(e),...S.cfg.wk};S.cfg.wkId=k.id;saveCfg();setTimeout(soft);
+}
 function seen(t){
-  let o=null;if(t&&/"schema"/.test(t.slice(0,300)))try{o=JSON.parse(t).schema}catch{}
+  let o=null;if(t&&/"schema"/.test(t.slice(0,300)))try{const a=JSON.parse(t);o=a.schema;takeWeek(a.week)}catch{}
   if(!o)return;
   const D=/^\d{4}-\d\d-\d\d$/,ok=typeof o.id==='string'&&typeof o.naam==='string'&&D.test(o.start)&&D.test(o.eind)&&Array.isArray(o.stappen)&&o.stappen.every(s=>D.test(s.d)&&typeof s.uitleg==='string'&&Array.isArray(s.ops)&&s.ops.every(p=>typeof p.ro==='string'));
   if(ok&&o.proef&&!(typeof o.proef.ex==='string'&&typeof o.proef.m==='string'&&Array.isArray(o.proef.ch)&&!isNaN(new Date(o.proef.start))))delete o.proef;
@@ -1104,9 +1110,9 @@ const TABS=[['home','Home'],['routines','Routines'],['history','Historie'],['exe
 const bar='<svg viewBox="0 0 360 92" aria-hidden="true"><path d="M0 46H360" stroke="#c4bdd1" stroke-width="7"/><path d="M96 46H264" stroke="#a9a1b8" stroke-width="7"/>'+[[34,14,64,'#ffae5c'],[51,16,80,'#c3a2f7'],[70,18,88,'#4a9ff0']].map(([x,w,h,c])=>[x,360-x-w].map(X=>`<rect x="${X}" y="${46-h/2}" width="${w}" height="${h}" rx="4" fill="${c}"/><rect x="${X+2}" y="${46-h/2+4}" width="3" height="${h-8}" rx="1.5" fill="#fff" opacity=".35"/>`).join('')).join('')+'<rect x="90" y="36" width="8" height="20" rx="2" fill="#fff"/><rect x="262" y="36" width="8" height="20" rx="2" fill="#fff"/></svg>';
 const routines=()=>Object.values(S.ro).sort((a,b)=>a.name.localeCompare(b.name,'nl'));
 const lastOf=id=>all().find(w=>w.routineId?w.routineId===id:w.name===S.ro[id]?.name);
-/* Welk deel van de sets in een routine is voor hoofdspieren die in training w al aan de beurt waren? */
-function overlap(r,w){
-  const m=new Set(w.entries.filter(e=>work(e).length).map(e=>(S.ex[e.exId]||e).muscle));let n=0,k=0;
+/* Welk deel van de sets in een routine is voor hoofdspieren (m) die de vorige keer al aan de beurt waren? */
+function overlap(r,m){
+  let n=0,k=0;
   for(const i of r.items){n+=i.sets;if(m.has(exOf(i.exId).muscle))k+=i.sets}
   return n?k/n:0;
 }
@@ -1120,26 +1126,53 @@ function guessDays(){
 }
 const daysOf=()=>routines().some(r=>r.days)?Object.fromEntries(routines().map(r=>[r.id,r.days||[]])):guessDays();
 const saveDays=o=>routines().forEach(r=>{r.days=o[r.id]||[];put('ro',r)});
-/* Volgende training. Het health dashboard gebruikt dezelfde regel:
-   1. de routine van die dag, als je hem deze week nog niet deed;
-   2. anders een routine van eerder deze week die je nog moet inhalen;
-   3. op een rustdag zonder iets in te halen: kijk naar de dag erna;
-   4. anders de routine die het langst geleden is.
+/* Je trainingen voor de komende dagen. Deze app beslist; het health dashboard en andere schermen lezen de lijst uit de back-up (state/next).
+   1. wat je zelf voor een datum koos (settings.wk: datum -> routine, leeg = rust);
+   2. de routine van die dag, als je hem deze week nog niet deed;
+   3. anders een routine van eerder deze week die je nog moet inhalen;
+   4. is de training van die dag al gedaan, dan de eerstvolgende die deze week nog openstaat;
+   5. anders rust. Routines zonder vaste dag komen er alleen in als je ze zelf kiest.
    Nooit dezelfde als de vorige keer, en de dag erna ook niet een die voor de helft of meer hetzelfde traint. */
-function nextRoutine(){
-  const w=all()[0],l=routines().filter(r=>r.items.length),plan=daysOf(),has=l.some(r=>plan[r.id]?.length),now=noon(new Date()),lastD=w&&noon(new Date(w.start));
-  const first=lastD&&+lastD>=+now?noon(lastD,1):now,old=x=>[...x].sort((a,b)=>(lastOf(a.id)?.start||'').localeCompare(lastOf(b.id)?.start||''));
-  if(!l.length)return null;
-  for(let n=0;n<8;n++){
-    const d=noon(first,n),k=isoDay(d),mon=noon(d,1-k),near=lastD&&Math.round((d-lastD)/DAY)<2;
-    const ok=r=>!w||(w.routineId!==r.id&&!(near&&overlap(r,w)>=.5)),open=r=>ok(r)&&!(lastOf(r.id)&&noon(new Date(lastOf(r.id).start))>=mon);
-    const on=x=>old(l.filter(r=>(plan[r.id]||[]).includes(x)));
-    let r=on(k).find(open);
-    for(let x=1;x<k&&!r;x++)r=on(x).find(open);
-    if(!r&&(!has||on(k).length))r=old(l.filter(ok))[0]||old(l)[0];
-    if(r)return{r,d};
+function planDays(n=14){
+  const w=all()[0],l=routines().filter(r=>r.items.length),plan=daysOf(),has=l.some(r=>plan[r.id]?.length),wk=S.cfg.wk||{},now=noon(new Date()),out=[],done={};
+  const old=x=>[...x].sort((a,b)=>(lastOf(a.id)?.start||'').localeCompare(lastOf(b.id)?.start||''));
+  let last=w&&{id:w.routineId,d:noon(new Date(w.start)),m:new Set(w.entries.filter(e=>work(e).length).map(e=>(S.ex[e.exId]||e).muscle))};
+  for(const r of l){const o=lastOf(r.id);if(o)done[r.id]=noon(new Date(o.start))}
+  const first=last&&+last.d>=+now?noon(last.d,1):now;
+  for(let i=0;i<n;i++){
+    const d=noon(first,i),q=ymd(d),k=isoDay(d),mon=noon(d,1-k),sun=ymd(noon(d,7-k));let r=null;
+    if(q in wk)r=l.find(r=>r.id===wk[q])||null;
+    else if(!has)r=i?null:old(l.filter(r=>r.id!==last?.id))[0]||l[0]||null;
+    else{
+      const later=new Set(Object.keys(wk).filter(x=>x>q&&x<=sun).map(x=>wk[x]));
+      const open=r=>!later.has(r.id)&&!(done[r.id]>=mon)&&!(last&&(last.id===r.id||(Math.round((d-last.d)/DAY)<2&&overlap(r,last.m)>=.5)));
+      const on=x=>l.filter(r=>(plan[r.id]||[]).includes(x)),own=on(k);
+      r=old(own).find(open);
+      for(let x=1;x<k&&!r;x++)r=on(x).find(open);
+      if(own.length&&own.every(r=>done[r.id]>=mon))for(let x=k+1;x<8&&!r;x++)r=on(x).find(open);
+      r??=null;
+    }
+    if(r){last={id:r.id,d,m:new Set(r.items.map(i=>exOf(i.exId).muscle))};done[r.id]=d}
+    out.push({d,r,own:q in wk});
   }
-  return{r:old(l)[0],d:first};
+  return out;
+}
+function nextRoutine(){
+  const l=planDays(),x=l.find(x=>x.r);if(x)return{r:x.r,d:x.d};
+  const r=routines().find(r=>r.items.length);return r?{r,d:l[0].d}:null;
+}
+/* Zet de lijst klaar voor de andere schermen, alleen als er iets veranderde. */
+const NK='workoutlog.next';
+function sharePlan(){
+  if(dbState!=='ok'||!arOk||isEmpty())return;
+  const days=planDays().map(({d,r})=>({d:ymd(d),id:r?.id||'',name:r?.name||''})),t=JSON.stringify(days);
+  try{if(localStorage.getItem(NK)===t)return;localStorage.setItem(NK,t)}catch{return}
+  queue('state/next',{at:new Date().toISOString(),days});
+}
+const planName=x=>x.r?esc(x.r.name):'Rust',longDay=d=>day(d,{weekday:'long',day:'numeric',month:'long'});
+function weekSheet(){
+  const l=planDays(7);
+  sheet(`<h3>Je komende week</h3><p class="soft sm">Tik op een dag om iets anders te kiezen. De rest schuift mee, en je dashboard neemt het over.</p><ul class="cut wkl">${l.map(x=>`<li><button data-a="wkDay" data-id="${ymd(x.d)}"><span>${longDay(x.d)}${x.own?'<br><span class="soft sm">zelf gekozen</span>':''}</span><b class="${x.r?'':'soft'}">${planName(x)}</b></button></li>`).join('')}</ul>${l.some(x=>x.own)?'<button class="wide" data-a="wkClear">Terug naar vaste dagen</button>':''}<button class="wide" data-a="shut">Sluiten</button>`);
 }
 const top=(t,b='',back='')=>`<header class="top">${back?`<button data-a="${back}">Terug</button>`:''}<h1>${t}</h1>${b}</header>`;
 
@@ -1150,7 +1183,7 @@ home(){
   if(!w)h=`<section class="hero"><p>Mijn workout log</p><h1>${ro.length?'Klaar voor je eerste training':'Begin met je eerste routine'}</h1>${bar}${ro.length?'':'<button class="wide" data-a="newRoutine">Routine maken</button>'}</section>`;
   else{
     const v=verdict(w),c=v.d==null?'':cls(v.d),mx=Math.max(.05,...v.known.map(r=>Math.abs(r.d)));
-    if(next&&!S.active?.entries.length)h=`<section class="hero"><p class="soft">${dn<1?'Vandaag':dn===1?'Morgen':day(nx.d,{weekday:'long',day:'numeric',month:'long'})}</p><h1>${esc(next.name)}</h1><p style="margin-top:8px">${next.items.map(i=>esc(exOf(i.exId).name)).join(', ')}</p>${strip(next.items)}</section>`;
+    if(next&&!S.active?.entries.length)h=`<section class="hero"><p class="soft">${dn<1?'Vandaag':dn===1?'Morgen':day(nx.d,{weekday:'long',day:'numeric',month:'long'})}</p><h1>${esc(next.name)}</h1><p style="margin-top:8px">${next.items.map(i=>esc(exOf(i.exId).name)).join(', ')}</p>${strip(next.items)}<button class="wkb" data-a="week">Week bekijken of aanpassen</button></section>`;
     h+=`<section class="hero laatst"><p class="soft">Laatste training, ${day(w.start)}</p><h1>${esc(w.name)} ${v.d==null?'staat erin':c==='flat'?'ging gelijk':`ging ${pct(v.d).replace(/^[+−-]/,'')} ${word[c]}`}</h1>`+
     (l=>l.length?`<p style="margin-top:14px;font-weight:600">${l.length===1?'Record':l.length+' records'}: ${l.map(e=>esc(nameOf(e))).join(', ')}</p>`:'')(records(w))+
     (v.known.length?`<dl class="dv">${v.rows.map(r=>`<dt>${esc(nameOf(r.e))}</dt>`+(r.d==null?`<dd></dd><dd class="n">${r.p?'n.v.t.':'nieuw'}</dd>`:`<dd class="${gx(r.e)}">${(q=>`<div class="sl"><s></s><i style="left:${Math.min(50,q)}%;width:${Math.abs(q-50)}%"></i><b class="${r.d<-.005?'low':''}" style="left:${q}%"></b></div>`)(50+r.d/mx*50)}</dd><dd class="n">${cls(r.d)==='flat'&&r.x?(r.x>0?'+':'−')+Math.abs(r.x)+' part.':pct(r.d)}</dd>`)).join('')}</dl>`:'<p style="margin-top:14px">De volgende keer zie je hier per oefening of je vooruitging.</p>')+'</section>';
@@ -1337,7 +1370,9 @@ function render(){
   $('#rest').hidden=V.v!=='workout';document.documentElement.classList.toggle('timing',V.v==='workout');run();
   $('#nav div').innerHTML=TABS.map(([k,l])=>`<button data-a="tab" data-id="${k}" ${k===t?'aria-current="page"':''}>${ico(TICO[k])}${l}</button>`).join('');
   if($('#chart')){chart();size.observe($('#chart'))}
+  clearTimeout(shareT);shareT=setTimeout(sharePlan,1500);
 }
+let shareT;
 const size=new ResizeObserver(()=>chart());
 function chart(){
   const el=$('#chart');if(!el)return;
@@ -1616,6 +1651,10 @@ xoff:()=>{const x=S.ex[V.id];if(x.off)delete x.off;else x.off=true;put('ex',x);r
 useRemote:()=>{const d=remoteCopy;shut();setBase(d);restore(d)},useLocal:()=>{localStorage.removeItem(BK);shut();render();toDash()},
 stuck:()=>stuckSheet(),stReps:d=>{const x=S.ex[cur().entries[open].exId],c=cfg();for(const k of['lo','hi'])if(+d[k]===c[k])delete x[k];else x[k]=+d[k];calm(x);shut();render()},stCalm:()=>{calm(S.ex[cur().entries[open].exId]);shut();render()},
 short:()=>{const w=cur(),o=shorter(w);ask('Korter trainen?',`Van ${o.from} naar ${o.to} sets`,()=>{const w=cur();trim(w,shorter(w));changed();render()},`Alleen voor vandaag, je routine blijft gelijk.</p><ul>${shortText(w)}</ul><p class="sm soft">Handig als je weinig tijd hebt.`)},
+week:()=>weekSheet(),
+wkDay:d=>{const x=planDays(7).find(x=>ymd(x.d)===d.id);if(!x)return weekSheet();sheet(`<h3>${longDay(x.d).replace(/^./,c=>c.toUpperCase())}</h3><div class="stack">${routines().filter(r=>r.items.length).map(r=>`<button class="wide ${x.r?.id===r.id?'pri':''}" data-a="wkSet" data-d="${d.id}" data-id="${r.id}">${esc(r.name)}</button>`).join('')}<button class="wide ${x.r?'':'pri'}" data-a="wkSet" data-d="${d.id}" data-id="">Rust</button><button class="wide" data-a="week">Terug</button></div>`)},
+wkSet:d=>{const t=ymd(new Date());S.cfg.wk=Object.fromEntries(Object.entries({...S.cfg.wk,[d.d]:d.id||''}).filter(([k])=>k>=t));saveCfg();render();weekSheet()},
+wkClear:()=>{delete S.cfg.wk;saveCfg();render();weekSheet()},
 advOk:()=>{const w=cur();if(w?.adv?.on)return;const o=shorter(w,true),base={},to={},gone=[];
   o.e.forEach(x=>{const e=w.entries[x.i];if(x.n<x.was){base[e.id]=x.was;to[e.id]=x.n;if(!x.n)gone.push({i:x.i,e:copy(e)})}});
   trim(w,o);w.adv={on:1,score:num(readyNow()?.score),base,to,gone};changed();render()},
