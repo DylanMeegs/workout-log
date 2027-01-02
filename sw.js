@@ -1,6 +1,6 @@
 /* Bewaart de app op het toestel, zodat hij zonder internet opent. Een nieuwe VERSION haalt alles opnieuw op;
    de volgende keer dat je de app opent, zie je de nieuwe versie. */
-const PREFIX = 'workout-log-', VERSION = PREFIX + '0f0c1e69d9c8';
+const PREFIX = 'workout-log-', VERSION = PREFIX + 'cb033de09cb4';
 const FILES = ['./', 'manifest.webmanifest', 'koppeling.gs', 'dumbbell-192.png', 'dumbbell-512.png', 'dm-sans.woff2'];
 self.addEventListener('install', e => e.waitUntil(
   caches.open(VERSION).then(c => c.addAll(FILES.map(f => new Request(f, { cache: 'reload' })))).then(() => self.skipWaiting())));
